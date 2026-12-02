@@ -2,8 +2,8 @@
 
 macOS 27+ menu bar app: modifier keys move and resize the window under the
 pointer, with any number of gestures that emit begin/end signals. `README.md`
-describes the behaviour; its preferences and notification tables are a public
-interface — keep them in step with `PreferenceKey`, `WindowGesture` and
+is kept short; `docs/reference.md` describes the behaviour, and its
+preferences and signal tables are a public interface — keep them in step with `PreferenceKey`, `WindowGesture` and
 `GestureEvent`.
 
 ## Commands
