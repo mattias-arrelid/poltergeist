@@ -1,0 +1,33 @@
+name: Dependabot
+
+# Approves a pull request Dependabot opened and turns on auto-merge, so it
+# is rebased onto main as soon as the ruleset's required checks pass. The
+# checks are the gate: nothing here merges a pull request whose checks
+# failed or haven't run. Version updates wait out dependabot.yml's cooldown
+# first; security updates don't.
+#
+# The pull request's author, not `github.actor`, decides: the actor is
+# whoever triggered this run, which a re-run makes someone else. The
+# repository lets GitHub Actions approve pull requests and allows
+# auto-merge.
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Approve, and merge once the required checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr review --approve "${PULL_REQUEST}"
+          gh pr merge --auto --rebase "${PULL_REQUEST}"

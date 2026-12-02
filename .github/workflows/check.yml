@@ -1,0 +1,56 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # macOS 27, once with Xcode 27 (the usual toolchain) and once with the
+    # Command Line Tools alone (the fallback, for machines without Xcode).
+    # DEVELOPER_DIR selects the toolchain; dev.py asks xcode-select, which
+    # honours it, and turns its workarounds on for the Command Line Tools only.
+    name: check (${{ matrix.toolchain }})
+    runs-on: xcode-27
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - toolchain: xcode
+            developer-dir: ""
+          - toolchain: command-line-tools
+            developer-dir: /Library/Developer/CommandLineTools
+    env:
+      DEVELOPER_DIR: ${{ matrix.developer-dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes or fetches; keep the token out of .git/config.
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          if [ -n "$DEVELOPER_DIR" ] && [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "::error::$DEVELOPER_DIR is not on this runner image"
+            exit 1
+          fi
+          xcode-select --print-path
+          swift --version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Nothing to key a cache on: the one script declares no dependencies.
+          enable-cache: false
+      - name: Format check, lint, types, tests
+        run: uv run scripts/dev.py check
+      # The release build and the bundle. Ad hoc: the signing identity that
+      # keeps the Accessibility grant is a matter for the machine the app runs on.
+      - name: Bundle
+        run: uv run scripts/dev.py bundle --ad-hoc

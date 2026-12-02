@@ -1,0 +1,10 @@
+.build/
+build/
+.swiftpm/
+xcuserdata/
+*.xcworkspace
+.DS_Store
+*.p12
+.signing/
+__pycache__/
+.ruff_cache/

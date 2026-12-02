@@ -1,0 +1,338 @@
+# Poltergeist
+
+macOS 27+ menu bar app: modifier keys move and resize the window under the
+pointer, with any number of gestures that emit begin/end signals. `README.md`
+describes the behaviour; its preferences and notification tables are a public
+interface — keep them in step with `PreferenceKey`, `WindowGesture` and
+`GestureEvent`.
+
+## Commands
+
+```sh
+uv run scripts/dev.py check          # format check + lint + types + tests
+uv run scripts/dev.py test           # unit tests
+uv run scripts/dev.py format         # swift format + ruff format, in place
+uv run scripts/dev.py bundle         # build + sign build/Poltergeist.app
+uv run scripts/dev.py install        # bundle + copy to /Applications
+uv run scripts/dev.py render <dir>   # draw the windows into PNG files
+uv run scripts/dev.py icon           # rasterise AppIcon.svg into AppIcon.icns
+uv run scripts/dev.py setup-signing  # create the signing identity (bundle does it too)
+```
+
+Always go through `dev.py` rather than bare `swift build` / `swift test`; it
+carries the toolchain workarounds below. Commit only after `check` exits 0,
+and chain steps with `&&`, never `;`. Commit messages follow Conventional
+Commits.
+
+## Layout
+
+- `Sources/PoltergeistCore` — pure, unit-tested logic. No AppKit or
+  Accessibility imports; anything that can be decided without touching a real
+  window belongs here, with tests. `GestureEngine` makes every decision about
+  gestures (observations in, effects out), built on `GestureTracker` (which
+  gesture, flights) and `PressState` (virtual and real press). `ShellCommand`
+  runs a gesture's commands; it is here, although it starts processes, so
+  that its timeout and pipe handling are tested.
+- `Sources/Poltergeist` — the app. `GestureController` (main actor) turns
+  `NSEvent`s and a timer into observations for `GestureEngine` and carries
+  out the effects it answers with: the click shield, the virtual press, and
+  `WindowDriver` (serial queue, latest-wins coalescing) → `AXWindow`
+  (blocking Accessibility IPC) or `OwnWindow` (AppKit), and `Signals`
+  (notification + commands). `Services` in `AppDelegate.swift` wires the
+  long-lived objects together.
+- `Sources/AXPrivate` — a C header: the declaration of the one private
+  function the app calls. The empty `AXPrivate.c` next to it is there because
+  SwiftPM does not build a target without a source file.
+- `Tests/PoltergeistCoreTests` — one file per source file or topic.
+- `Tests/PoltergeistTests` — the little the app module decides without a
+  window server: preferences in and out (`AppSettings`, against a domain of
+  its own), the inspector's log, wording. A rule about gestures is not tested
+  here; it belongs in Core.
+- `scripts/dev.py` — every developer task. `scripts/test_dev.py` (pytest)
+  tests what it decides without running anything.
+
+## Vocabulary
+
+- A **gesture** (`WindowGesture`) is one configured set of keys and what they
+  do. The type is not called `Gesture` or `Binding` because SwiftUI has both.
+- A **press** is the mouse button or the trackpad held down. That is the one
+  word for it in copy, docs, preferences and identifiers (`Press`,
+  `requiresPress`, `catchesPress`, `VirtualPress`). "Mouse button" appears
+  only where a press is being defined.
+- The **pointer** is what moves on screen, whatever device moves it: a
+  mouse, a trackpad, a tablet. Copy, docs and our own identifiers say
+  "pointer", never "mouse" or "cursor". "Mouse" stays only in the definition
+  of a press and in the names of system events and APIs (`mouseMoved`,
+  `leftMouseDown`, `NSEvent.mouseLocation`).
+- The UI calls `nativeMove` "macOS built-in move". The wording the windows
+  use lives in `DisplayNames.swift`; logs and command line output use the
+  preference spellings (`WindowGesture.label`).
+- `trace()` is the app's one log. It goes to the inspector while that is
+  open, to stderr with `POLTERGEIST_DEBUG=1`, and to the macOS unified log
+  while the inspector's **System log** switch is on. That switch is off at
+  every launch and must stay so: the lines carry window titles and the
+  user's commands, and the unified log outlives the app. `traceError()` is
+  for what the user set up and went wrong (a command that failed): the
+  inspector keeps those while it is closed too, and the menu bar icon
+  carries a warning sign until the inspector is opened.
+  A message passed to `trace()` or `traceDetail()` is evaluated only while
+  the log goes somewhere, so it never does anything itself: act first, then
+  trace the result. With `focus()` inside a `trace()`, windows were brought
+  to the front only while the inspector was open.
+
+## Toolchain
+
+Xcode is the normal toolchain; the Command Line Tools alone are the
+supported fallback, for machines and containers without Xcode. CI builds
+with each. `dev.py` asks `xcode-select --print-path` (which honours
+`DEVELOPER_DIR`) which one is selected, and turns its workarounds on only for
+the Command Line Tools.
+
+`Package.swift` is the one build definition. There is no `.xcodeproj`, and
+none is to be added or generated: the Command Line Tools cannot read one, and
+two definitions drift. Xcode opens the package itself (`xed .`). The
+executable has `Resources/Info.plist` linked into it, so a bare binary — as
+Xcode runs it — has the app's bundle identifier, version and preferences
+domain; `dev.py bundle` copies the same file into the app.
+
+macOS ties the Accessibility grant to the binary Xcode runs, which Xcode signs
+ad hoc, differently at every build: run from Xcode, the app can act only on
+its own windows. To debug gestures on other apps' windows, build with
+`dev.py bundle --debug` (the stable signature, plus `get-task-allow` so a
+debugger may attach) and attach Xcode or Instruments to that.
+
+The code has to build with the Command Line Tools too:
+
+- No `@State` or other SwiftUI macros: their plugin ships only in Xcode
+  ("plugin for module 'SwiftUIMacros' not found"). Use `@Observable` classes
+  for view state. `@Bindable` and `@Binding` are fine.
+- No XCTest; tests use Swift Testing. With the Command Line Tools `dev.py
+  test` passes the plugin, framework and library paths SwiftPM does not find
+  by itself.
+- Both Swift targets turn on `ExistentialAny` and `MemberImportVisibility`
+  (`Package.swift`): write `any` for an existential, and import the module of
+  every member a file uses (`Synchronization` for `Mutex` and `Atomic`).
+- With the Command Line Tools and Swift 6.4.3 or older, `dev.py` prefers
+  SwiftPM's deprecated native build system. With the default engine,
+  rebuilds of unchanged sources took anything from 0.2 s to 28 s
+  (swiftlang/swift-build #1861, non-deterministic toolchain lookup without
+  Xcode). The fix is merged and on the 6.4.x and 6.5.x release branches, but
+  in no release yet: 6.4.3 does not have it. A newer Swift gets the default
+  engine by itself (`rebuilds_slowly` in `dev.py`). Once CI builds with such
+  a release — six no-change `swift build --disable-sandbox` runs should all
+  take under a second — require it with `swift-tools-version` in
+  `Package.swift` and delete the preference.
+- `dev.py` passes `--disable-sandbox`: SwiftPM's sandbox cannot nest inside
+  an agent's. `POLTERGEIST_SWIFTPM_SANDBOX=1` keeps it.
+- The Command Line Tools have no `actool`, so the icon is a classic `.icns`,
+  not an Icon Composer `.icon`. It is rasterised from `Resources/AppIcon.svg`
+  by `dev.py icon` and committed. Keep the SVG to plain shapes and gradients.
+- `swift format` does formatting and lint. The `rules` dictionary in
+  `.swift-format` replaces the default rule set rather than merging with it,
+  so the file lists every rule.
+- Signing uses a self-signed identity in its own keychain, created on first
+  build. The stable signature is what keeps the Accessibility grant across
+  rebuilds; never fall back to ad hoc silently.
+
+## Checking changes without a screen
+
+- `dev.py render <dir>` writes `settings.png`, `settings-expanded-later.png`
+  (a gesture expanded after the first layout, as a user does it),
+  `inspector.png`, `inspector-empty.png` and `status-icons.png` (the menu
+  bar icon, enlarged, without and with the warning sign), using the preferences of the
+  account it runs under. Look at them after every layout change. A good
+  render is necessary, not sufficient: some layout bugs only show in a live
+  window.
+- `--print-settings`, `--listen` and `--test-signal <keys>` exercise
+  preferences, notifications and commands headlessly. `POLTERGEIST_DEBUG=1`
+  sends the log to stderr.
+- The app refuses to start while another copy with the same bundle
+  identifier is running, and the bare binary has it too (from the embedded
+  `Info.plist`). While the user's copy runs, `render`, `--version` and
+  `--print-settings` show that a build starts; the app itself does not.
+- Event monitors, Accessibility, the click shield and the status item cannot
+  be exercised from an agent sandbox; say so rather than claim they work.
+
+## Rules that were learned the hard way
+
+**Decisions belong in the engine.** The controller decides nothing: no
+matching of keys to gestures, no "should the shield be up". A bug in gesture
+behaviour is reproduced first as a `GestureEngineTests` sequence — the
+detailed log of a session (Inspector → Detailed → Copy) reads almost line for
+line as one — and fixed in Core.
+
+**Threads and Accessibility**
+
+- Never make Accessibility calls about our own process off the main thread.
+  For other apps an AX call is IPC; for our own pid it runs AppKit and SwiftUI
+  code in place, which traps off-main. `AXWindow.find` checks the window list
+  first (`WindowList.ownWindow`) and never touches AX for our own windows.
+- A window's `CGWindowID` comes from the private `_AXUIElementGetWindow`
+  (declared in `Sources/AXPrivate`, in C, so that Swift imports it like any
+  other function; not with `@_silgen_name`, which would call it with Swift's
+  calling convention), as in every other window manager; the public API has
+  no way to get it. It is the only private call.
+- Gestures on our own windows go through AppKit (`OwnWindow`), found on the
+  main thread at gesture begin and updated with `DispatchQueue.main.async`.
+  No `main.sync` from the driver's queue: the main thread waits on that queue
+  in `endAndWait`.
+- Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
+  inspector has one view per section, a 20 Hz pointer readout, and is not fed
+  while the run loop is tracking a menu.
+- The pointer is not tracked while the menu bar icon's menu is open:
+  `GestureController.setSuspended` removes the event monitors when the menu
+  opens and puts them back when it has closed. A global mouse-moved monitor
+  has every pointer movement delivered to this process a second time, on the
+  event queue the menu's tracking loop reads from, and that made the menu
+  sluggish: its hover highlight skipped movements. No gesture can be meant
+  while the menu is open anyway.
+
+**Gestures**
+
+- Gestures begin on pointer movement only, never on a key event; otherwise
+  pressing fn → control → option fires the fn+control gesture on the way.
+- Begin and end signals always come in pairs. Anything that can cut a gesture
+  short goes through `WindowDriver.end()` / `endAndWait()`; quitting and
+  SIGTERM/SIGINT are routed through `applicationWillTerminate`.
+- Aspect-ratio resizing projects the drag vector onto the window's diagonal.
+  "The larger of the two per-axis factors" ignores a purely horizontal or
+  vertical shrink.
+- A **flight** is everything the user does without letting go of the keys
+  they started with: it lasts while the first gesture's keys all stay held,
+  whatever other keys or presses come and go. Every gesture in a flight acts
+  on the window the flight began with (`GestureTracker` emits
+  `.beginOnSameWindow`, `WindowDriver` keeps the window). No lookup: by then
+  the pointer can be outside the window, and right after a move a lookup can
+  fail.
+- The window-list lookup matches the Accessibility window by `CGWindowID`,
+  not by frame. While a window moves, the window list and the app disagree
+  about its position for a moment.
+- Press-and-hold gestures follow the keys during the press, as click-free
+  ones do without one: another key is another gesture. The keys held when
+  the press began only decide whether the press is ours at all (keys going
+  down in the middle of an ordinary drag start nothing). While such a press
+  lasts the shield stays up (`GestureTracker.holdsPress`).
+- A native move is decided by the keys held at the press, begins on the first
+  drag movement, and lasts until the release even if the keys come up first.
+  Poltergeist never sets the frame during one.
+
+**Press, click shield, bringing to front**
+
+- `ClickShield` is a set of invisible, non-activating panels over every
+  screen. It is up while the keys of a press-and-hold gesture are held (the
+  press can come at any moment) and while any gesture with a press runs. The
+  press — real or virtual — lands on it. There is no event tap.
+- The virtual press is posted only once the window list confirms the shield
+  is frontmost under the pointer, so it cannot click an app. The release is
+  always posted. Our synthetic events carry a tag and are ignored by our own
+  monitors.
+- A real press takes precedence over a virtual one: pressing during a
+  virtual-press gesture hands over to the press-and-hold gesture on the same
+  keys, or ends the gesture if there is none. All of what is known about the
+  two presses, and the rules for telling them apart, is in `PressState`
+  (Core, unit-tested): macOS sends no `leftMouseDown` for a real press while
+  the virtual one is held and reports the button as down either way; the
+  real press shows only as `leftMouseDragged` instead of `mouseMoved`; drags
+  arriving before our own tagged press comes back are leftovers and ignored;
+  at a handover the virtual press is not released.
+- A press that landed on the shield is seen out by the shield: it stays up
+  until the release, also when the gesture is over (keys released first, or
+  a real press that took over from the virtual one and found no gesture).
+- With the shield up the pointer is over our own window, so `AXWindow.find`
+  looks through it and uses the window list instead of the AX hit-test.
+- While the shield is up a 60 Hz `tick()` also drives the gesture, because
+  which mouse events an inactive app's window receives is not dependable. It
+  acts on the keys of the last event; when the system has reported no keys
+  at all for 1 s it stands down, so a stuck shield cannot leave the screen
+  unclickable.
+- Bringing a window to the front takes AXMain, AXRaise, the app's
+  `AXFrontmost` and `NSRunningApplication.activate()`, then a wait of up to
+  250 ms. `activate()` alone is declined when called from a background agent.
+
+**Preferences**
+
+- Observe `UserDefaults` with KVO per key; that fires for `defaults write`
+  from other processes, `didChangeNotification` does not.
+- Never write values back while reloading, or the user's `defaults write`
+  input is replaced by our normalised form. `reload()` assigns only what
+  changed; reassigning identical gestures rebuilds rows and steals focus.
+- `defaults write` dictionaries hold only strings, so booleans are parsed
+  leniently.
+- Empty commands survive the round trip (they are rows being typed into) but
+  are never run.
+- No backwards compatibility: when a key or value is renamed, the old
+  spelling is dropped.
+- The global domain (`NSWindowShouldDragOnGesture`) is read and written with
+  `CFPreferences*`, never `setPersistentDomain`, which rewrites the whole
+  domain.
+
+**App shell**
+
+- The menu bar icon is an AppKit `NSStatusItem`, and the app a plain
+  `NSApplication`, not a SwiftUI `App`. SwiftUI's `MenuBarExtra` opens its
+  menu on every click and cannot tell an ⌥-click apart, and ⌥-click has to
+  toggle gestures without opening the menu.
+- The menu is given to the status item (`item.menu`), so macOS opens and
+  tracks it itself. Keep it that way rather than opening the menu from our
+  own click handler with `performClick`.
+- At a click on the menu bar icon, ⌥ is read from
+  `CGEventSource.flagsState(.combinedSessionState)` only: read while that
+  click is being handled, `NSEvent.modifierFlags` lagged by one event. Read
+  from a timer it does not lag: measured, in a windowless menu bar app with
+  another app in front, the two agreed at every key change. That is why the
+  gesture controller's `tick()` may consult both.
+- The app needs a main menu even though it is never shown: ⌘Q, ⌘W, ⌘, and
+  copy/paste in text fields are its key equivalents.
+- Show windows with `NSWindow.bringToFront()`. Activation is a request macOS
+  may decline, which leaves the window behind other apps.
+- Never prompt for Accessibility at launch. The settings button does one
+  thing per click: ask macOS, or open the settings pane.
+- With `showInDock`, the app is `.regular` only while one of its windows is
+  open. Report "open" before bringing the window forward.
+
+## UI rules
+
+The settings and inspector windows are built from system components and laid
+out by the system. No hand-built boxes, grids or fixed sizes.
+
+- Settings is a grouped `Form`; each gesture is a `Section` of standard
+  labelled rows. Explanations go in the section footer.
+- A row never changes height. Whatever appears and disappears (a gesture's
+  editor, a warning) is its own row, present or absent.
+- Expanding is a chevron button plus rows; `DisclosureGroup` packs its rows
+  too tightly inside a grouped form.
+- The gesture editor's rows follow one order: what (action); how (keys,
+  press); bring to front; resize options; commands.
+- A gesture's summary always states its options in full, defaults included.
+- Key clashes are reported with the same sentence on every gesture involved,
+  never relative to list position.
+- The inspector is one columns-style `Form`, which aligns every label and
+  value, plus a `List` for the log. Its rows are constant (dashes when empty)
+  and values are truncated rather than allowed to widen the window.
+- Windows are resizable and remember their frame. Hosting controllers use
+  `sizingOptions = [.minSize]` so content never resizes a window.
+- Text fields need `.textFieldStyle(.roundedBorder)`, or prompts look like
+  entered text.
+- A row is identified by an id, never by its place in the list. Gestures and
+  commands have no ids in preferences, so `GestureRow` makes them, in memory
+  only, and `StableIdentity` (Core, tested) carries them from one version of
+  the list to the next: an unchanged or edited item keeps its id, also when
+  the list is rewritten by `defaults write`. View state (expanded, flashing,
+  awaiting deletion) is keyed by id, and bindings look the row up by id.
+  With rows identified by index, deleting one handed its expansion and the
+  text field being typed in to the next.
+- What an option means depends on the gesture's operation, and
+  `WindowGesture` keeps its own rules on every change (a native move has
+  macOS's keys, no press setting, no bringing to front). Do not repeat those
+  rules where a gesture is edited.
+- Never write through a struct binding twice in one closure; the second write
+  is based on the old value. Build the new value, then assign once.
+
+## AeroSpace
+
+The interoperability case the press options exist for. AeroSpace re-lays-out
+a window on every moved or resized notification unless it believes the window
+is being dragged: `NSEvent.pressedMouseButtons == 1` and the window natively
+focused. It lets go of the window until a global `leftMouseUp`. Any change of
+position counts as a move, so live re-tiling during a resize only works from
+the bottom-right corner.
