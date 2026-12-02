@@ -1,0 +1,46 @@
+name: CodeQL
+
+# Code scanning for the Swift sources. GitHub's default setup scans the
+# workflows and the Python script by itself, but it builds Swift on
+# macos-latest, which is not macOS 27 yet, and the app does not compile
+# there. This builds on the image the checks use.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays: new queries find things in code that has not changed.
+    - cron: "17 5 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift:
+    name: analyze (swift)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # To upload what it finds.
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: swift
+          # CodeQL watches the build below rather than guessing one.
+          build-mode: manual
+      - name: Build
+        run: uv run scripts/dev.py bundle --ad-hoc
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:swift
