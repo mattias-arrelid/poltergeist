@@ -96,7 +96,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
   private func buildMenu() {
     menu.delegate = self
-    let enabled = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
+    let enabled = NSMenuItem(
+      title: "Temporarily Disable Gestures", action: #selector(toggleEnabled), keyEquivalent: "")
     enabled.target = self
     enabledItem = enabled
     menu.addItem(enabled)
@@ -121,7 +122,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
-    enabledItem?.state = settings.enabled ? .on : .off
+    enabledItem?.state = settings.enabled ? .off : .on
     // The way to what the icon is warning about.
     let errors = inspector.unseenErrors
     inspectorItem?.title =
@@ -147,8 +148,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     item.button?.image = Self.icon(hasErrors: hasErrors)
     item.button?.appearsDisabled = !settings.enabled
     item.button?.toolTip =
-      (settings.enabled ? "Poltergeist — gestures are on" : "Poltergeist — gestures are off")
-      + "\n⌥-click to turn them \(settings.enabled ? "off" : "on")"
+      (settings.enabled ? "Poltergeist" : "Poltergeist — gestures are disabled")
+      + "\n⌥-click to \(settings.enabled ? "disable" : "enable") gestures"
       + (hasErrors ? "\nA command failed — see the inspector" : "")
   }
 

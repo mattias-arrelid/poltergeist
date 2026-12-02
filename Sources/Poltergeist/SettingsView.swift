@@ -183,7 +183,9 @@ struct SettingsView: View {
     Form {
       Section {
         permissionRow
-        Toggle("Enable gestures", isOn: $settings.enabled)
+        Toggle(
+          "Temporarily disable all gestures",
+          isOn: Binding(get: { !settings.enabled }, set: { settings.enabled = !$0 }))
         Toggle("Show menu bar icon", isOn: $settings.showMenuBarIcon)
         Toggle("Show in Dock and ⌘-Tab while a window is open", isOn: $settings.showInDock)
         Toggle(
