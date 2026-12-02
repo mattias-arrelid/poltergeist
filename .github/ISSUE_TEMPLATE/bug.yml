@@ -1,0 +1,57 @@
+name: Bug
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Remove anything you would not want public first: window titles, the commands you have
+        set up, passwords and keys, and logs that carry them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: >-
+        The version and commit from the bottom of the settings window (click it to copy), and
+        your macOS version.
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Other window tools
+      description: >-
+        Any other tool that manages windows on the machine (AeroSpace, yabai, Rectangle, …),
+        with its version. "None" if there is none.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Inspector log
+      description: >-
+        Open the Inspector from the menu bar icon, turn on Detailed, reproduce the problem and
+        press Copy. Add what "Window under pointer" says about the window involved.
+      render: text
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: >-
+        Press Copy Settings in the Inspector and paste. They contain the commands you have set
+        up.
+      render: text
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Redacted
+      options:
+        - label: I removed what I would not want public.
+          required: true

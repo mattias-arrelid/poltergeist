@@ -1,0 +1,30 @@
+# The only third-party code the project pulls in is the actions in
+# .github/workflows: Package.swift has no package dependencies and
+# scripts/dev.py declares none. The actions are pinned to commit SHAs;
+# Dependabot moves the SHA and the version comment together, as one
+# grouped pull request a month. Monthly, since a pinned action keeps
+# working until GitHub retires the runtime it runs on.
+#
+# Security updates are a repository setting, not part of this file: they
+# skip the cooldown and come as soon as an advisory names a pinned action,
+# grouped into one pull request by the `security` group.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A release has to be a week old before it is proposed: a compromised
+    # release is usually caught and pulled within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]

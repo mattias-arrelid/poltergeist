@@ -1,0 +1,28 @@
+name: Feature request
+description: Something it could do, or do differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This is where a feature starts: we agree on whether and how here, before anyone writes
+        code. Remove anything you would not want public first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you would like
+      description: What it should do, and what you would use it for.
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Other window tools
+      description: The window manager or other tool it has to work with, when it concerns one.
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Redacted
+      options:
+        - label: I removed what I would not want public.
+          required: true

@@ -1,0 +1,322 @@
+import AppKit
+import PoltergeistCore
+import Synchronization
+
+/// Watches modifier keys, the pointer and the press, and drives window gestures.
+///
+/// It decides nothing itself. It turns what it sees into observations for the
+/// `GestureEngine`, and carries out the effects the engine answers with:
+/// raising the click shield, posting the virtual press, telling the
+/// `WindowDriver` to begin, follow and end.
+///
+/// Input is only observed, never intercepted: a passive monitor cannot stall
+/// or swallow input the way an active event tap can. Gestures that involve a
+/// press of their own use the click shield instead (see `ClickShield`).
+@MainActor
+final class GestureController {
+  private let settings: AppSettings
+  private let inspector: InspectorState
+  private let driver: WindowDriver
+  private let shield = ClickShield()
+  private var engine = GestureEngine()
+  private var monitors: [Any] = []
+
+  /// The keys as of the last event that told us. The shield's timer has no
+  /// event of its own to read them from.
+  private var lastHeld: ModifierSet = []
+  private var lastTickPointer = CGPoint.zero
+  /// Runs while the shield is up; see `tick()`.
+  private var shieldTimer: Timer?
+  /// When both of the system's key-state sources first agreed that no
+  /// modifier is held although we think one is; see `tick()`.
+  private var noKeysSince: Date?
+
+  /// For the detailed log: what was last logged, so only changes are.
+  private var lastLoggedEventType: NSEvent.EventType?
+  private var lastLoggedState = ""
+
+  init(settings: AppSettings, inspector: InspectorState) {
+    self.settings = settings
+    self.inspector = inspector
+    driver = WindowDriver { [weak inspector] event in
+      Task { @MainActor in inspector?.receive(event) }
+    }
+  }
+
+  func start() {
+    guard monitors.isEmpty else { return }
+    let mask: NSEvent.EventTypeMask = [
+      .mouseMoved, .flagsChanged, .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+    ]
+    // Global monitors see events going to other applications; the local
+    // monitor covers our own windows, the click shield among them.
+    if let global = NSEvent.addGlobalMonitorForEvents(
+      matching: mask,
+      handler: { [weak self] event in
+        MainActor.assumeIsolated { self?.handle(event) }
+      })
+    {
+      monitors.append(global)
+    }
+    if let local = NSEvent.addLocalMonitorForEvents(
+      matching: mask,
+      handler: { [weak self] event in
+        MainActor.assumeIsolated { self?.handle(event) }
+        return event
+      })
+    {
+      monitors.append(local)
+    }
+  }
+
+  /// Stops watching the pointer while one of the app's own menus is open, and
+  /// starts again afterwards.
+  ///
+  /// A global mouse-moved monitor has every pointer movement delivered to
+  /// this process a second time. The menu's tracking loop draws from the same
+  /// event queue, and with the monitor installed its hover highlight skipped
+  /// movements. No gesture can be meant while the app's menu is open anyway.
+  func setSuspended(_ suspended: Bool) {
+    if suspended {
+      trace("menu open: pointer monitoring paused")
+      stop()
+    } else {
+      trace("menu closed: pointer monitoring resumed")
+      start()
+    }
+  }
+
+  /// Ends a gesture in progress and waits for its end signal and command, so
+  /// that quitting mid-gesture still pairs every begin command with the end
+  /// ones — and never leaves a virtual press held or the shield up.
+  func stop() {
+    for monitor in monitors { NSEvent.removeMonitor(monitor) }
+    monitors = []
+    lastHeld = []
+    perform(engine.stop(), at: ScreenSpace.pointer, waitingForEnd: true)
+  }
+
+  /// Called when the inspector window opens or closes.
+  func setInspecting(_ inspecting: Bool) {
+    driver.isInspecting.store(inspecting, ordering: .relaxed)
+  }
+
+  // MARK: - Observing
+
+  private func handle(_ event: NSEvent) {
+    if VirtualPress.isOurs(event) {
+      traceDetail("event: our own virtual \(Self.name(of: event.type))")
+      // Its keys are not the user's (it carries none), so `lastHeld` stays.
+      if event.type == .leftMouseDown { feed(.virtualPress, held: lastHeld) }
+      return
+    }
+    // Movement comes in runs of one type; log where a run starts.
+    if event.type != lastLoggedEventType {
+      lastLoggedEventType = event.type
+      traceDetail("event: \(Self.name(of: event.type))")
+    }
+    let input: GestureEngine.Input? =
+      switch event.type {
+      case .mouseMoved: .pointerMoved
+      case .leftMouseDragged: .pointerDragged
+      case .leftMouseDown: .press
+      case .leftMouseUp: .release
+      case .flagsChanged: .keysChanged
+      default: nil
+      }
+    guard let input else { return }
+    lastHeld = ModifierSet(event.modifierFlags)
+    feed(input, held: lastHeld)
+  }
+
+  /// While the shield is up, the pointer is over one of our own windows, and
+  /// which mouse events an inactive app's window is sent is not something to
+  /// build on. So the engine is also fed by a timer, from the system's state
+  /// instead of from events. Feeding it both ways is harmless — an unchanged
+  /// position or state is a no-op.
+  private func tick() {
+    let pointer = ScreenSpace.pointer
+    let moved = pointer != lastTickPointer
+    lastTickPointer = pointer
+
+    // Safety net against a shield that outstays its welcome, which would
+    // make the whole screen unclickable: if the system is sure no modifier
+    // key is down, believe it. (Both sources, so that one of them missing a
+    // key cannot lower the shield mid-gesture. Read from a timer like this,
+    // `NSEvent.modifierFlags` is as fresh as the system's own state; it is
+    // only during a click on the menu bar icon that it lagged.)
+    let live = ModifierSet(CGEventSource.flagsState(.combinedSessionState))
+      .union(ModifierSet(NSEvent.modifierFlags))
+    if live.isEmpty, !lastHeld.isEmpty {
+      let since = noKeysSince ?? Date()
+      noKeysSince = since
+      if Date().timeIntervalSince(since) > 1 {
+        trace("no modifier keys are held any more; standing down")
+        lastHeld = []
+      }
+    } else {
+      noKeysSince = nil
+    }
+
+    feed(.tick(pointerMoved: moved), held: lastHeld)
+  }
+
+  private func feed(_ input: GestureEngine.Input, held: ModifierSet) {
+    let pointer = ScreenSpace.pointer
+    let systemPress = VirtualPress.systemReportsPress
+    let effects = engine.handle(
+      input, held: held, systemReportsPress: systemPress, gestures: settings.gestures,
+      enabled: settings.enabled)
+    log(held: held, systemPress: systemPress, effects: effects)
+    perform(effects, at: pointer, waitingForEnd: false)
+
+    // Not while one of our own menus is open: its tracking loop shares the
+    // main thread, and nothing in the inspector is worth making it stutter.
+    if inspector.isVisible, RunLoop.current.currentMode != .eventTracking {
+      inspector.observe(
+        held: held, pointer: pointer, press: pressDescription(), candidate: engine.selected,
+        active: engine.active, probe: { [driver] in driver.probe(at: $0) })
+    }
+  }
+
+  // MARK: - Carrying out
+
+  private func perform(_ effects: [GestureEngine.Effect], at pointer: CGPoint, waitingForEnd: Bool)
+  {
+    for effect in effects {
+      switch effect {
+      case .raiseShield:
+        raiseShield()
+      case .lowerShield:
+        lowerShield()
+      case .tryVirtualPress:
+        // Only once the system confirms the shield is what lies under the
+        // pointer, so the press cannot click anything else.
+        guard shield.isFrontmost(at: pointer) else { continue }
+        VirtualPress.post(.leftMouseDown, at: pointer)
+        engine.virtualPressPosted()
+        trace("virtual press started")
+      case .endVirtualPress(let ending):
+        endVirtualPress(ending, at: pointer)
+      case .begin(let gesture, let onSameWindow):
+        // Our own windows are found here, on the main thread, and driven —
+        // or, in a macOS built-in move, merely watched — through AppKit.
+        driver.begin(
+          gesture, at: pointer, own: OwnWindow.under(pointer), onSameWindow: onSameWindow)
+      case .update:
+        driver.update(to: pointer)
+      case .end:
+        if waitingForEnd {
+          driver.endAndWait()
+        } else {
+          driver.end()
+        }
+      }
+    }
+  }
+
+  private func endVirtualPress(_ ending: PressState.Ending, at pointer: CGPoint) {
+    switch ending {
+    case .nothing:
+      break
+    case .neverStarted:
+      trace("virtual press never started: the click shield was not under the pointer")
+    case .handedOver:
+      trace("virtual press ended: the user's own press takes over")
+    case .release:
+      // Released whether or not the shield is still on top: a button left
+      // down is worse than a stray release, which apps ignore.
+      VirtualPress.post(.leftMouseUp, at: pointer)
+      trace("virtual press ended")
+    }
+  }
+
+  private func raiseShield() {
+    shield.raise()
+    guard shieldTimer == nil else { return }
+    lastTickPointer = ScreenSpace.pointer
+    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.tick() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    shieldTimer = timer
+  }
+
+  private func lowerShield() {
+    shieldTimer?.invalidate()
+    shieldTimer = nil
+    noKeysSince = nil
+    shield.lower()
+  }
+
+  // MARK: - Logging and the inspector
+
+  /// Detailed log: what the engine was working from, whenever that changes,
+  /// and what it decided whenever that is more than "carry on".
+  private func log(held: ModifierSet, systemPress: Bool, effects: [GestureEngine.Effect]) {
+    guard Trace.isDetailed.load(ordering: .relaxed) else { return }
+    let state =
+      "keys=\(held.isEmpty ? "none" : held.names.joined(separator: "+")) "
+      + "system press=\(systemPress) real press=\(engine.press.isReal) "
+      + "virtual press=\(engine.press.virtual)"
+    if state != lastLoggedState {
+      lastLoggedState = state
+      traceDetail("state: \(state)")
+    }
+    let decisions = effects.compactMap { effect -> String? in
+      switch effect {
+      case .begin(let gesture, let onSameWindow):
+        "begin \(gesture.label)" + (onSameWindow ? " on the same window" : "")
+      case .end: "end"
+      case .raiseShield, .lowerShield, .tryVirtualPress, .endVirtualPress, .update: nil
+      }
+    }
+    if !decisions.isEmpty {
+      traceDetail("decision: \(decisions.joined(separator: ", then "))")
+    }
+  }
+
+  private static func name(of type: NSEvent.EventType) -> String {
+    switch type {
+    case .mouseMoved: "pointer moved"
+    case .leftMouseDragged: "pointer dragged"
+    case .leftMouseDown: "press"
+    case .leftMouseUp: "release"
+    case .flagsChanged: "keys changed"
+    default: "type \(type.rawValue)"
+    }
+  }
+
+  private func pressDescription() -> String {
+    let system = VirtualPress.systemReportsPress ? "yes" : "none"
+    let state =
+      switch engine.press.virtual {
+      case .none: system
+      case .pending: "\(system) — virtual press waiting for the click shield"
+      case .down: "\(system) — virtual, held by Poltergeist"
+      }
+    return shield.isUp ? "\(state) · click shield up" : state
+  }
+}
+
+extension ModifierSet {
+  init(_ flags: CGEventFlags) {
+    var set: ModifierSet = []
+    if flags.contains(.maskSecondaryFn) { set.insert(.fn) }
+    if flags.contains(.maskControl) { set.insert(.control) }
+    if flags.contains(.maskAlternate) { set.insert(.option) }
+    if flags.contains(.maskCommand) { set.insert(.command) }
+    if flags.contains(.maskShift) { set.insert(.shift) }
+    self = set
+  }
+
+  init(_ flags: NSEvent.ModifierFlags) {
+    var set: ModifierSet = []
+    if flags.contains(.function) { set.insert(.fn) }
+    if flags.contains(.control) { set.insert(.control) }
+    if flags.contains(.option) { set.insert(.option) }
+    if flags.contains(.command) { set.insert(.command) }
+    if flags.contains(.shift) { set.insert(.shift) }
+    self = set
+  }
+}

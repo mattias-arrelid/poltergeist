@@ -1,0 +1,320 @@
+import AppKit
+import CoreGraphics
+import PoltergeistCore
+import Synchronization
+
+/// What the inspector shows about a gesture in progress.
+struct SessionSnapshot: Equatable, Sendable {
+  var gesture: WindowGesture
+  var window: WindowInfo
+  /// Resize only.
+  var corner: Corner?
+  var startFrame: CGRect
+  var startPointer: CGPoint
+  var pointer: CGPoint
+  /// The frame we asked for.
+  var targetFrame: CGRect
+  /// The frame the application actually took, when it was read back.
+  var actualFrame: CGRect?
+}
+
+/// Performs gestures on real windows.
+///
+/// Accessibility calls block on the target application, so they all happen on
+/// a private serial queue. Pointer positions arrive faster than a slow
+/// application can resize; only the latest one is kept ("latest wins"), so the
+/// window never lags behind a backlog of stale positions.
+final class WindowDriver: Sendable {
+  enum Event: Sendable {
+    /// A gesture began, progressed (inspecting only) or ended (`nil`).
+    case session(SessionSnapshot?)
+    /// Answer to `probe(at:)`.
+    case probed(WindowInfo?)
+  }
+
+  // AXUIElement is not Sendable; sessions never leave `queue`.
+  private struct Session: @unchecked Sendable {
+    let window: any TargetWindow
+    let info: WindowInfo
+    let gesture: WindowGesture
+    let startFrame: CGRect
+    let startPointer: CGPoint
+    let corner: Corner
+    var lastApplied: CGRect
+
+    func snapshot(pointer: CGPoint, actual: CGRect?) -> SessionSnapshot {
+      SessionSnapshot(
+        gesture: gesture, window: info, corner: gesture.operation == .resize ? corner : nil,
+        startFrame: startFrame, startPointer: startPointer, pointer: pointer,
+        targetFrame: lastApplied, actualFrame: actual)
+    }
+  }
+
+  // AXUIElement is not Sendable; this never leaves `queue`.
+  private struct Flight: @unchecked Sendable {
+    let window: any TargetWindow
+    let info: WindowInfo
+  }
+
+  private struct Pending {
+    var pointer: CGPoint?
+    var isScheduled = false
+  }
+
+  private let queue = DispatchQueue(
+    label: "com.arrelid.poltergeist.accessibility", qos: .userInteractive)
+  private let pending = Mutex(Pending())
+  /// Only touched on `queue`.
+  private let session = Mutex<Session?>(nil)
+  /// The window the flight in progress acts on (see `GestureTracker`): that
+  /// of its last gesture to find one. Only touched on `queue`.
+  private let flight = Mutex<Flight?>(nil)
+  private let observer: @Sendable (Event) -> Void
+
+  /// While set, every update is read back and reported — one extra
+  /// Accessibility round trip per update, so only on while the inspector is open.
+  let isInspecting = Atomic<Bool>(false)
+
+  init(observer: @escaping @Sendable (Event) -> Void) {
+    self.observer = observer
+  }
+
+  /// Starts a gesture on the window under `pointer` (Accessibility coordinates).
+  ///
+  /// - Parameters:
+  ///   - own: the Poltergeist window under the pointer, if there is one. It
+  ///     has to be found on the main thread, by the caller.
+  ///   - onSameWindow: the gesture begins in the middle of a flight: act on
+  ///     the window the flight already has, not on whatever is under the
+  ///     pointer now. Mid-resize the pointer can be well outside the window.
+  func begin(
+    _ gesture: WindowGesture, at pointer: CGPoint, own: OwnWindow? = nil,
+    onSameWindow: Bool = false
+  ) {
+    pending.withLock { $0.pointer = nil }
+    queue.async {
+      let previous = onSameWindow ? self.flight.withLock { $0 } : nil
+      let new = self.makeSession(gesture, at: pointer, own: own, continuing: previous)
+      if let new {
+        self.flight.withLock { $0 = Flight(window: new.window, info: new.info) }
+      } else if !onSameWindow {
+        self.flight.withLock { $0 = nil }
+      }
+      self.session.withLock { $0 = new }
+      if let new { self.observer(.session(new.snapshot(pointer: pointer, actual: new.startFrame))) }
+    }
+  }
+
+  /// Follows the pointer. Cheap; safe to call for every mouse-moved event.
+  func update(to pointer: CGPoint) {
+    let needsScheduling = pending.withLock { pending in
+      pending.pointer = pointer
+      if pending.isScheduled { return false }
+      pending.isScheduled = true
+      return true
+    }
+    if needsScheduling {
+      queue.async { self.applyLatest() }
+    }
+  }
+
+  /// Ends the gesture. Every `begin` that found a window is matched by
+  /// exactly one end signal — so the end commands run whenever the begin ones did.
+  func end() {
+    pending.withLock { $0.pointer = nil }
+    queue.async { self.finish() }
+  }
+
+  /// Like `end()`, but returns only once the end signal and command are done.
+  /// For app termination.
+  func endAndWait() {
+    pending.withLock { $0.pointer = nil }
+    queue.sync { self.finish() }
+  }
+
+  /// Reports the window under `pointer` without touching it, for the inspector.
+  func probe(at pointer: CGPoint) {
+    queue.async {
+      guard AXWindow.isTrusted else { return self.observer(.probed(nil)) }
+      switch AXWindow.find(at: pointer) {
+      case .window(let window, let lookup): self.observer(.probed(window.describe(lookup: lookup)))
+      case .own, .none: self.observer(.probed(nil))
+      }
+    }
+  }
+
+  // MARK: - On the queue
+
+  private func makeSession(
+    _ gesture: WindowGesture, at pointer: CGPoint, own: OwnWindow?, continuing previous: Flight?
+  ) -> Session? {
+    let name = gesture.label
+    let window: any TargetWindow
+    var info: WindowInfo
+    if let previous {
+      window = previous.window
+      // Described afresh where that is possible: the window has changed since.
+      info = (window as? AXWindow)?.describe(lookup: previous.info.lookup) ?? previous.info
+      info.frame = window.frame ?? info.frame
+      traceDetail("\(name): carrying on with the window the flight began with")
+    } else if let own {
+      // One of our own windows: driven through AppKit, no Accessibility
+      // involved (and so no permission needed either).
+      window = own
+      info = own.info
+    } else {
+      guard AXWindow.isTrusted else {
+        trace("\(name): ignored, Accessibility permission not granted")
+        return nil
+      }
+      switch AXWindow.find(at: pointer) {
+      case .window(let found, let lookup):
+        guard let described = found.describe(lookup: lookup) else {
+          trace("\(name): the window under the pointer did not answer")
+          return nil
+        }
+        (window, info) = (found, described)
+      case .own:
+        // Something of ours that is not a regular window: the menu bar item.
+        trace("\(name): ignored, nothing to act on here")
+        return nil
+      case .none:
+        trace("\(name): no window under the pointer")
+        return nil
+      }
+    }
+    let label = info.applicationName ?? "pid \(info.processID)"
+    guard !info.isFullScreen else {
+      trace("\(name): ignored, \(label) window is full screen")
+      return nil
+    }
+    switch gesture.operation {
+    case .move, .resize:
+      guard gesture.operation == .move ? info.canMove : info.canResize else {
+        let verb = gesture.operation == .move ? "moved" : "resized"
+        trace("\(name): ignored, \(label) window cannot be \(verb)")
+        return nil
+      }
+    case .nativeMove:
+      // macOS does the moving, and only where its setting is on. Without it
+      // this drag is an ordinary one, and announcing it would be a lie.
+      guard SystemDragGesture.state.isOn else {
+        trace("\(name): ignored, macOS native window dragging is turned off")
+        return nil
+      }
+    }
+
+    // A drag starts by clicking the window, which focuses it; tools that
+    // watch for drags check for exactly that — a press *and* this window
+    // focused. Our gestures involve no click on the window, so where the
+    // gesture asks for it, do the focusing ourselves.
+    if gesture.bringsToFront {
+      // Outside the trace: its message is only evaluated while someone reads
+      // the log, and inside it the window came forward only then.
+      let isFrontmost = window.focus()
+      trace(
+        isFrontmost
+          ? "\(name): brought the \(label) window to the front"
+          : "\(name): asked for the \(label) window to come to the front, but \(label) did not become active"
+      )
+    }
+
+    // The begin command may itself change the window (e.g. make it float in
+    // a tiling window manager), so run it first and track from whatever
+    // frame the window has afterwards. (For a native move macOS is already
+    // dragging and does not wait; the commands run alongside.)
+    Signals.emit(event(.begin, gesture: gesture, info: info, frame: info.frame))
+    let startFrame = window.frame ?? info.frame
+    let corner: Corner =
+      gesture.operation == .resize && gesture.resizeFromNearestCorner
+      ? .nearest(to: pointer, in: startFrame)
+      : .bottomRight
+    return Session(
+      window: window, info: info, gesture: gesture, startFrame: startFrame, startPointer: pointer,
+      corner: corner, lastApplied: startFrame)
+  }
+
+  private func finish() {
+    guard let session = session.withLock({ $0 }) else { return }
+    self.session.withLock { $0 = nil }
+    // The window's own answer; our last request only if it does not give one.
+    let frame = session.window.frame ?? session.lastApplied
+    Signals.emit(event(.end, gesture: session.gesture, info: session.info, frame: frame))
+    observer(.session(nil))
+  }
+
+  private func applyLatest() {
+    let pointer = pending.withLock { pending -> CGPoint? in
+      pending.isScheduled = false
+      defer { pending.pointer = nil }
+      return pending.pointer
+    }
+    guard let pointer, var session = session.withLock({ $0 }) else { return }
+    let translation = CGVector(
+      dx: pointer.x - session.startPointer.x, dy: pointer.y - session.startPointer.y)
+    let window = session.window
+
+    switch session.gesture.operation {
+    case .nativeMove:
+      // Watch only: macOS is moving the window. One of our own windows has to
+      // be asked where it is now (so the end signal reports the right frame);
+      // other windows only for the inspector's sake.
+      (window as? OwnWindow)?.refresh()
+      guard isInspecting.load(ordering: .relaxed), let frame = window.frame else { return }
+      session.lastApplied = frame
+
+    case .move:
+      let target = ResizeGeometry.frame(from: session.startFrame, movedBy: translation)
+      guard target.origin != session.lastApplied.origin else { return }
+      window.setPosition(target.origin)
+      session.lastApplied = target
+
+    case .resize:
+      let mode = session.gesture.resizeMode
+      let target = ResizeGeometry.frame(
+        from: session.startFrame, dragging: session.corner, by: translation, mode: mode)
+      guard target != session.lastApplied else { return }
+      if session.corner == .bottomRight && mode != .symmetric {
+        // The origin is the fixed point: only the size changes.
+        window.setSize(target.size)
+      } else {
+        window.setPosition(target.origin)
+        window.setSize(target.size)
+        // The application may refuse the size (minimum size, size
+        // increments). Keep the fixed point pinned regardless.
+        if let actual = window.size,
+          abs(actual.width - target.width) > 0.5 || abs(actual.height - target.height) > 0.5
+        {
+          let corrected = ResizeGeometry.anchoredFrame(
+            start: session.startFrame, corner: session.corner, size: actual, mode: mode)
+          window.setPosition(corrected.origin)
+        }
+      }
+      session.lastApplied = target
+    }
+
+    let updated = session
+    self.session.withLock { current in
+      if current != nil { current = updated }
+    }
+    if isInspecting.load(ordering: .relaxed) {
+      observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
+    }
+  }
+
+  private func event(
+    _ phase: GestureEvent.Phase, gesture: WindowGesture, info: WindowInfo, frame: CGRect
+  )
+    -> GestureEvent
+  {
+    GestureEvent(
+      phase: phase,
+      gesture: gesture,
+      frame: frame,
+      processID: info.processID,
+      bundleIdentifier: info.bundleIdentifier,
+      windowID: info.windowID,
+      windowTitle: info.title
+    )
+  }
+}

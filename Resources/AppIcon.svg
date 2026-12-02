@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Poltergeist app icon. A ghost that is also a window (traffic lights along the top), having
+  just moved: the dashed outline is where it was. Drawn on the 1024-unit macOS
+  icon grid — an 824-unit rounded square, centred.
+
+  This file is the source of truth; `uv run scripts/dev.py icon` rasterises it
+  into Resources/AppIcon.icns. Plain shapes and gradients only (no filters,
+  masks or text), so every renderer draws it the same.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6d5dfc"/>
+      <stop offset="1" stop-color="#2a1a6e"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dcd8ff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#night)"/>
+  <path d="M285 100 H739 A185 185 0 0 1 924 285 V512 H100 V285 A185 185 0 0 1 285 100 Z" fill="url(#sheen)"/>
+
+  <!-- Where the window was -->
+  <rect x="236" y="232" width="400" height="372" rx="64" fill="none"
+        stroke="#ffffff" stroke-opacity="0.5" stroke-width="18"
+        stroke-linecap="round" stroke-dasharray="44 38"/>
+
+  <!-- A soft shadow under the ghost, without filters -->
+  <path d="M340 432 Q340 312 460 312 H660 Q780 312 780 432 V752
+           a73.33 62 0 0 1 -146.67 0 a73.33 62 0 0 1 -146.67 0 a73.33 62 0 0 1 -146.66 0 Z"
+        fill="#140a45" fill-opacity="0.35" transform="translate(0 16)"/>
+
+  <!-- The ghost: a window on top, a sheet at the bottom -->
+  <path d="M340 432 Q340 312 460 312 H660 Q780 312 780 432 V752
+           a73.33 62 0 0 1 -146.67 0 a73.33 62 0 0 1 -146.67 0 a73.33 62 0 0 1 -146.66 0 Z"
+        fill="url(#sheet)"/>
+
+  <!-- Traffic lights -->
+  <circle cx="446" cy="384" r="19" fill="#ff5f57"/>
+  <circle cx="502" cy="384" r="19" fill="#febc2e"/>
+  <circle cx="558" cy="384" r="19" fill="#28c840"/>
+
+  <!-- Eyes, glancing the way it is going -->
+  <ellipse cx="500" cy="548" rx="38" ry="52" fill="#221561"/>
+  <ellipse cx="636" cy="548" rx="38" ry="52" fill="#221561"/>
+  <circle cx="514" cy="566" r="13" fill="#ffffff"/>
+  <circle cx="650" cy="566" r="13" fill="#ffffff"/>
+</svg>
