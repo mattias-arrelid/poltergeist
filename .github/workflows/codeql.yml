@@ -31,16 +31,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: swift
           # CodeQL watches the build below rather than guessing one.
           build-mode: manual
+      # Not through dev.py, for once: uv aborts when CodeQL's tracer is loaded
+      # into it. With Xcode selected, dev.py adds nothing to a plain build.
       - name: Build
-        run: uv run scripts/dev.py bundle --ad-hoc
+        run: swift build
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:swift
