@@ -1,6 +1,8 @@
-"""Tests for the decisions dev.py makes without running anything."""
+"""Tests for what dev.py decides and prints, without building anything."""
 
 from __future__ import annotations
+
+import subprocess
 
 import dev
 
@@ -22,3 +24,9 @@ def test_later_releases_do_not() -> None:
 def test_output_without_a_version_keeps_the_workaround() -> None:
     assert dev.rebuilds_slowly("")
     assert dev.rebuilds_slowly("error: unable to find utility")
+
+
+def test_a_masked_password_is_passed_on_but_not_printed(capsys) -> None:
+    result = dev.run("/bin/echo", dev.Masked("pass:"), stdout=subprocess.PIPE)
+    assert result.stdout == f"pass:{dev.KEYCHAIN_PASSWORD}\n"
+    assert capsys.readouterr().out == "$ /bin/echo pass:***\n"

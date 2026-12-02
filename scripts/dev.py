@@ -46,6 +46,23 @@ IDENTITY = "Poltergeist Local Signing"
 KEYCHAIN = Path.home() / "Library" / "Keychains" / "poltergeist-signing.keychain-db"
 KEYCHAIN_PASSWORD = "poltergeist"
 
+
+class Masked:
+    """The keychain's password as an argument to run(), which passes it on but
+    prints `***`. It is no secret (see above), but a log that prints it
+    teaches people to paste passwords into issues, and code scanning flags
+    it."""
+
+    def __init__(self, prefix: str = "") -> None:
+        self.prefix = prefix
+
+    def __str__(self) -> str:
+        return f"{self.prefix}***"
+
+    def argument(self) -> str:
+        return self.prefix + KEYCHAIN_PASSWORD
+
+
 # Hardened runtime: macOS refuses to load other code into the app (and to let
 # a debugger attach, or to honour DYLD_* variables). It closes one way for
 # another program to act with the app's Accessibility permission, not every
@@ -79,12 +96,13 @@ LAST_SWIFT_WITH_SLOW_REBUILDS = (6, 4, 3)
 SWIFT_SOURCES = ("Sources", "Tests", "Package.swift", "scripts/make_icon.swift")
 
 
-def run(*command: str | Path, **kwargs) -> subprocess.CompletedProcess[str]:
+def run(*command: str | Path | Masked, **kwargs) -> subprocess.CompletedProcess[str]:
     printable = " ".join(str(part) for part in command)
     print(f"$ {printable}", flush=True)
-    return subprocess.run(
-        [str(part) for part in command], check=True, text=True, **kwargs
-    )
+    arguments = [
+        part.argument() if isinstance(part, Masked) else str(part) for part in command
+    ]
+    return subprocess.run(arguments, check=True, text=True, **kwargs)
 
 
 @functools.cache
@@ -277,22 +295,22 @@ def setup_signing(_: argparse.Namespace) -> None:
         )  # fmt: skip
         run(
             "/usr/bin/openssl", "pkcs12", "-export", "-inkey", key, "-in", certificate,
-            "-name", IDENTITY, "-out", p12, "-passout", f"pass:{KEYCHAIN_PASSWORD}",
+            "-name", IDENTITY, "-out", p12, "-passout", Masked("pass:"),
         )  # fmt: skip
 
         if not KEYCHAIN.exists():
-            run("security", "create-keychain", "-p", KEYCHAIN_PASSWORD, KEYCHAIN)
+            run("security", "create-keychain", "-p", Masked(), KEYCHAIN)
         # No arguments after the path: never auto-lock.
         run("security", "set-keychain-settings", KEYCHAIN)
-        run("security", "unlock-keychain", "-p", KEYCHAIN_PASSWORD, KEYCHAIN)
+        run("security", "unlock-keychain", "-p", Masked(), KEYCHAIN)
         run(
-            "security", "import", p12, "-k", KEYCHAIN, "-P", KEYCHAIN_PASSWORD,
+            "security", "import", p12, "-k", KEYCHAIN, "-P", Masked(),
             "-T", "/usr/bin/codesign",
         )  # fmt: skip
         # Lets codesign use the private key without a confirmation dialog.
         run(
             "security", "set-key-partition-list", "-S", "apple-tool:,apple:", "-s",
-            "-k", KEYCHAIN_PASSWORD, KEYCHAIN,
+            "-k", Masked(), KEYCHAIN,
             stdout=subprocess.DEVNULL,
         )  # fmt: skip
 
@@ -378,7 +396,7 @@ def sign(bundle_path: Path, *, ad_hoc: bool, debuggable: bool) -> None:
         if fingerprint is None:
             run("codesign", "--force", "--sign", "-", *options, bundle_path)
         else:
-            run("security", "unlock-keychain", "-p", KEYCHAIN_PASSWORD, KEYCHAIN)
+            run("security", "unlock-keychain", "-p", Masked(), KEYCHAIN)
             run(
                 "codesign", "--force", "--sign", fingerprint, "--keychain", KEYCHAIN,
                 "--timestamp=none", *options, bundle_path,

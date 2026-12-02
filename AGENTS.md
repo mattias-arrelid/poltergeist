@@ -49,7 +49,7 @@ Commits.
   its own), the inspector's log, wording. A rule about gestures is not tested
   here; it belongs in Core.
 - `scripts/dev.py` — every developer task. `scripts/test_dev.py` (pytest)
-  tests what it decides without running anything.
+  tests what it decides and prints without building anything.
 
 ## Vocabulary
 
