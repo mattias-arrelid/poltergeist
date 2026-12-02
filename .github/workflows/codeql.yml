@@ -1,9 +1,10 @@
 name: CodeQL
 
-# Code scanning for the Swift sources. GitHub's default setup scans the
-# workflows and the Python script by itself, but it builds Swift on
-# macos-latest, which is not macOS 27 yet, and the app does not compile
-# there. This builds on the image the checks use.
+# Code scanning. GitHub's default setup would do this without a workflow,
+# but it builds Swift on macos-latest, which is not macOS 27 yet, and the app
+# does not compile there. Results from a workflow are refused while the
+# default setup is on, so this one covers the other languages as well and the
+# default setup is switched off.
 on:
   push:
     branches: [main]
@@ -19,27 +20,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  swift:
-    name: analyze (swift)
-    runs-on: xcode-27
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       # To upload what it finds.
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Swift is compiled while CodeQL watches, on the image the checks
+          # use. The workflows and the Python script are only read.
+          - language: swift
+            runner: xcode-27
+            build-mode: manual
+          - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+          - language: python
+            runner: ubuntu-latest
+            build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: swift
-          # CodeQL watches the build below rather than guessing one.
-          build-mode: manual
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
       # Not through dev.py, for once: uv aborts when CodeQL's tracer is loaded
-      # into it. With Xcode selected, dev.py adds nothing to a plain build.
+      # into it. With Xcode selected, dev.py adds nothing to a plain build but
+      # --disable-sandbox, which the tracer needs too: it cannot start
+      # sandbox-exec ("Bad CPU type in executable").
       - name: Build
-        run: swift build
+        if: matrix.build-mode == 'manual'
+        run: swift build --disable-sandbox
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          category: /language:swift
+          category: /language:${{ matrix.language }}

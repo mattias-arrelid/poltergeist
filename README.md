@@ -367,7 +367,7 @@ or with the Command Line Tools alone, whichever `xcode-select` points at.
 
 `check` runs on every push and pull request, once with Xcode and once with
 the Command Line Tools alone (`.github/workflows/check.yml`). GitHub's code
-scanning reads the Swift sources on the same occasions
+scanning (CodeQL) reads the sources on the same occasions
 (`.github/workflows/codeql.yml`).
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers trying changes, reporting bugs and
