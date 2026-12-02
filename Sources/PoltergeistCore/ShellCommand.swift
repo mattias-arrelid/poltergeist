@@ -142,8 +142,12 @@ public enum ShellCommand {
         POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
           | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
-    let arguments = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
-    let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+    // Typed, for Swift 6.2: it cannot infer the element type from `strdup`
+    // and the `nil` together, and CodeQL builds with it (see codeql.yml).
+    let arguments: [UnsafeMutablePointer<CChar>?] =
+      ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+    let variables: [UnsafeMutablePointer<CChar>?] =
+      environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { for pointer in arguments + variables { free(pointer) } }
     return posix_spawn(&pid, "/bin/sh", &actions, &attributes, arguments, variables)
   }
