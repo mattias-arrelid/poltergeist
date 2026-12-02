@@ -142,10 +142,7 @@ public enum ShellCommand {
         POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
           | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
-    // The words are typed for Swift 6.2, which CodeQL builds with (see
-    // codeql.yml): without it, it takes them for C strings, not Strings.
-    let words: [String] = ["/bin/sh", "-c", command]
-    let arguments = words.map { strdup($0) } + [nil]
+    let arguments = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
     let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { for pointer in arguments + variables { free(pointer) } }
     return posix_spawn(&pid, "/bin/sh", &actions, &attributes, arguments, variables)

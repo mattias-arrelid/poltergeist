@@ -1,9 +1,10 @@
 name: CodeQL
 
 # Code scanning. GitHub's default setup would do this without a workflow,
-# but it cannot be told how to build the Swift sources. Results from a
-# workflow are refused while the default setup is on, so this one covers the
-# other languages as well and the default setup is switched off.
+# but it builds Swift on macos-latest, which is not macOS 27, and cannot be
+# told otherwise. Results from a workflow are refused while the default setup
+# is on, so this one covers the other languages as well and the default setup
+# is switched off.
 on:
   push:
     branches: [main]
@@ -31,14 +32,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Swift is compiled while CodeQL watches. Not on macOS 27 or with
-          # Xcode 27, as the checks build, until CodeQL supports them: there
-          # it reads only some of the files (github.blog changelog,
-          # 2026-10-19, "CodeQL changes for macOS 27, Xcode 27 and Swift
-          # 6.4"). So the sources have to compile with Xcode 26 as well.
+          # Swift is compiled while CodeQL watches, on the image the checks
+          # use. CodeQL cannot yet watch a build on macOS 27 or with Xcode 27
+          # (github.blog changelog, 2026-10-19, "CodeQL changes for macOS 27,
+          # Xcode 27 and Swift 6.4"): it reads only some of the files and
+          # warns. Deliberately not moved to macos-26, which would hold the
+          # sources to Xcode 26 as well; see AGENTS.md.
           # The workflows and the Python script are only read.
           - language: swift
-            runner: macos-26
+            runner: xcode-27
             build-mode: manual
           - language: actions
             runner: ubuntu-latest
@@ -60,7 +62,7 @@ jobs:
       # sandbox-exec ("Bad CPU type in executable").
       - name: Build
         if: matrix.build-mode == 'manual'
-        run: swift --version && swift build --disable-sandbox
+        run: swift build --disable-sandbox
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

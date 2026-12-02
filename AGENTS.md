@@ -122,11 +122,12 @@ The code has to build with the Command Line Tools too:
   a release — six no-change `swift build --disable-sandbox` runs should all
   take under a second — require it with `swift-tools-version` in
   `Package.swift` and delete the preference.
-- The sources also have to compile with Xcode 26 (Swift 6.2): CodeQL cannot
-  watch a build on macOS 27 or with Xcode 27, so `codeql.yml` builds the
-  Swift scan on `macos-26`. Only that job builds with it; when it fails and
-  the checks pass, it is usually type inference Swift 6.2 needs spelled out.
-  Move the scan back to the checks' image once CodeQL supports Xcode 27.
+- CodeQL's Swift scan (`codeql.yml`) covers only part of the sources and
+  warns "Traced analysis is not supported on macOS 27": CodeQL cannot yet
+  watch a build with Xcode 27. It builds on the checks' image all the same.
+  Building it on `macos-26` would scan everything, but hold the sources to
+  Xcode 26 too; that was tried and decided against. Once CodeQL supports
+  Xcode 27 the warning goes away and nothing needs to change.
 - `dev.py` passes `--disable-sandbox`: SwiftPM's sandbox cannot nest inside
   an agent's. `POLTERGEIST_SWIFTPM_SANDBOX=1` keeps it.
 - The Command Line Tools have no `actool`, so the icon is a classic `.icns`,
