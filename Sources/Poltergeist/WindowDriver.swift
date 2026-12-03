@@ -41,6 +41,8 @@ final class WindowDriver: Sendable {
     let startPointer: CGPoint
     let corner: Corner
     var lastApplied: CGRect
+    /// Turned off for the gesture; turned back on when it ends.
+    let enhancedUserInterface: EnhancedUserInterface?
 
     func snapshot(pointer: CGPoint, actual: CGRect?) -> SessionSnapshot {
       SessionSnapshot(
@@ -219,6 +221,19 @@ final class WindowDriver: Sendable {
       )
     }
 
+    // Before the begin commands: a window manager they call may set a frame
+    // of its own, and AeroSpace, for one, turns the attribute back on
+    // afterwards if it finds it on. Not for a native move, where macOS does
+    // the moving, nor for our own windows, which no Accessibility call reaches.
+    var enhancedUserInterface: EnhancedUserInterface?
+    if window is AXWindow, gesture.operation != .nativeMove {
+      enhancedUserInterface = EnhancedUserInterface.suspend(
+        processID: info.processID, messagingTimeout: AXWindow.messagingTimeout)
+      if enhancedUserInterface != nil {
+        traceDetail("\(name): enhanced user interface of \(label) off for the gesture")
+      }
+    }
+
     // The begin command may itself change the window (e.g. make it float in
     // a tiling window manager), so run it first and track from whatever
     // frame the window has afterwards. (For a native move macOS is already
@@ -231,7 +246,7 @@ final class WindowDriver: Sendable {
       : .bottomRight
     return Session(
       window: window, info: info, gesture: gesture, startFrame: startFrame, startPointer: pointer,
-      corner: corner, lastApplied: startFrame)
+      corner: corner, lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
   }
 
   private func finish() {
@@ -240,6 +255,8 @@ final class WindowDriver: Sendable {
     // The window's own answer; our last request only if it does not give one.
     let frame = session.window.frame ?? session.lastApplied
     Signals.emit(event(.end, gesture: session.gesture, info: session.info, frame: frame))
+    // After the end commands, as it was turned off before the begin ones.
+    session.enhancedUserInterface?.restore()
     observer(.session(nil))
   }
 
