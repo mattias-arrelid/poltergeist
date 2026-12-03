@@ -228,7 +228,10 @@ line as one — and fixed in Core.
   press can come at any moment) and while any gesture with a press runs. The
   press — real or virtual — lands on it. There is no event tap.
 - The virtual press is posted only once the window list confirms the shield
-  is frontmost under the pointer, so it cannot click an app. The release is
+  is frontmost under the pointer, so it cannot click an app. The one window
+  looked past is VoiceOver's cursor overlay: above the shield, over every
+  screen, and transparent to presses. Only a VoiceOver window covering the
+  whole shield window counts as that; its caption panel and menus do not. The release is
   always posted. Our synthetic events carry a tag and are ignored by our own
   monitors.
 - A real press takes precedence over a virtual one: pressing during a
