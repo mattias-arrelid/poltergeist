@@ -177,6 +177,12 @@ line as one — and fixed in Core.
   other function; not with `@_silgen_name`, which would call it with Swift's
   calling convention), as in every other window manager; the public API has
   no way to get it. It is the only private call.
+- While a gesture runs on another app's window, that app's
+  `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
+  and back on after the end commands. Chromium and Electron apps draw frames
+  set through Accessibility slowly while it is on. It is turned off before
+  the begin commands: AeroSpace turns it back on after its own frame changes
+  when it finds it on.
 - Gestures on our own windows go through AppKit (`OwnWindow`), found on the
   main thread at gesture begin and updated with `DispatchQueue.main.async`.
   No `main.sync` from the driver's queue: the main thread waits on that queue

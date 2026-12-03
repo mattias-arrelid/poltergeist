@@ -28,7 +28,7 @@ struct AXWindow {
   let element: AXUIElement
 
   /// How long a single Accessibility call may block on an unresponsive application.
-  private static let messagingTimeout: Float = 0.5
+  static let messagingTimeout: Float = 0.5
 
   static var isTrusted: Bool { AXIsProcessTrusted() }
 
