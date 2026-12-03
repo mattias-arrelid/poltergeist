@@ -61,11 +61,22 @@ final class ClickShield {
 
   /// Whether a press at `point` (Accessibility coordinates) would land on the
   /// shield. Checked against the system's own window list, not assumed.
+  ///
+  /// VoiceOver covers every screen with its cursor overlay, above the
+  /// shield; presses pass through it, so it is looked past (see
+  /// `WindowList.isFrontmost`). Without that no virtual press was ever posted
+  /// while VoiceOver ran.
   func isFrontmost(at point: CGPoint) -> Bool {
     guard isUp else { return false }
     let ids = Self.windowIDs.withLock { $0 }
-    return WindowList.isFrontmost(ids, at: point, in: AXWindow.onScreenWindows(allLayers: true))
+    let voiceOver = NSRunningApplication.runningApplications(
+      withBundleIdentifier: Self.voiceOverBundleIdentifier
+    ).map(\.processIdentifier)
+    return WindowList.isFrontmost(
+      ids, at: point, in: AXWindow.onScreenWindows(allLayers: true), seeThrough: Set(voiceOver))
   }
+
+  private static let voiceOverBundleIdentifier = "com.apple.VoiceOver"
 
   private static func makeWindow(frame: CGRect) -> NSWindow {
     let window = ShieldWindow(

@@ -80,10 +80,22 @@ public enum WindowList {
   /// Whether one of the given windows is the very first thing under `point`.
   /// Asked before posting a synthetic press, which must land on the
   /// click shield and nowhere else.
-  public static func isFrontmost(_ ids: Set<UInt32>, at point: CGPoint, in windows: [ListedWindow])
-    -> Bool
-  {
-    guard let first = windows.first(where: { $0.bounds.contains(point) }) else { return false }
-    return ids.contains(first.id)
+  ///
+  /// - Parameter seeThrough: processes whose overlay presses pass through.
+  ///   A window of theirs is looked past only where it covers the whole of
+  ///   the shield window at `point`, as VoiceOver's cursor overlay (above
+  ///   everything, over every screen) does. Smaller windows of theirs — the
+  ///   caption panel, the rotor, menus — take presses, and a press under
+  ///   one of them is refused like under any other window.
+  public static func isFrontmost(
+    _ ids: Set<UInt32>, at point: CGPoint, in windows: [ListedWindow],
+    seeThrough: Set<Int32> = []
+  ) -> Bool {
+    let here = windows.filter { $0.bounds.contains(point) }
+    guard let shield = here.first(where: { ids.contains($0.id) }) else { return false }
+    let first = here.first { window in
+      !(seeThrough.contains(window.processID) && window.bounds.contains(shield.bounds))
+    }
+    return first.map { ids.contains($0.id) } ?? false
   }
 }

@@ -97,4 +97,36 @@ import Testing
     #expect(!WindowList.isFrontmost([9], at: point, in: []))
     #expect(!WindowList.isFrontmost([9], at: CGPoint(x: 5000, y: 5000), in: shieldOnTop))
   }
+
+  /// VoiceOver, as measured: its cursor overlay covers every screen above the
+  /// shield (layer 2997); the caption panel (3000) is small and takes presses.
+  @Test func voiceOversFullScreenOverlayIsLookedThrough() {
+    let voiceOver: Int32 = 400
+    let everyScreen = CGRect(x: 0, y: 0, width: 5352, height: 2160)
+    let overlay = ListedWindow(id: 7, processID: voiceOver, layer: 2997, bounds: everyScreen)
+    let windows = [overlay, window(9, pid: me, layer: 1000), window(2, pid: 200)]
+    #expect(WindowList.isFrontmost([9], at: point, in: windows, seeThrough: [voiceOver]))
+    // Not without being told whose overlay it is.
+    #expect(!WindowList.isFrontmost([9], at: point, in: windows))
+  }
+
+  @Test func aSmallWindowOfTheSameProcessStillBlocksThePress() {
+    let voiceOver: Int32 = 400
+    let caption = ListedWindow(
+      id: 8, processID: voiceOver, layer: 3000, bounds: CGRect(x: 0, y: 0, width: 600, height: 110))
+    let windows = [caption, window(9, pid: me, layer: 1000)]
+    #expect(!WindowList.isFrontmost([9], at: point, in: windows, seeThrough: [voiceOver]))
+    // Beside the caption panel, the shield is frontmost again.
+    let elsewhere = CGPoint(x: 700, y: 500)
+    #expect(WindowList.isFrontmost([9], at: elsewhere, in: windows, seeThrough: [voiceOver]))
+  }
+
+  @Test func seeThroughNeverMakesThePressSafeWithoutTheShield() {
+    let voiceOver: Int32 = 400
+    let overlay = ListedWindow(id: 7, processID: voiceOver, layer: 2997, bounds: big)
+    #expect(!WindowList.isFrontmost([9], at: point, in: [overlay], seeThrough: [voiceOver]))
+    // Another app's window between the overlay and the shield still counts.
+    let windows = [overlay, window(5, pid: 300, layer: 2000), window(9, pid: me, layer: 1000)]
+    #expect(!WindowList.isFrontmost([9], at: point, in: windows, seeThrough: [voiceOver]))
+  }
 }
