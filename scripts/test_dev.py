@@ -30,3 +30,58 @@ def test_a_masked_password_is_passed_on_but_not_printed(capsys) -> None:
     result = dev.run("/bin/echo", dev.Masked("pass:"), stdout=subprocess.PIPE)
     assert result.stdout == f"pass:{dev.KEYCHAIN_PASSWORD}\n"
     assert capsys.readouterr().out == "$ /bin/echo pass:***\n"
+
+
+def toolchain(
+    monkeypatch, tmp_path, *, command_line_tools: bool, native: bool
+) -> tuple[str, str]:
+    """Pretends to run under the given toolchain, with its directories present."""
+    plugins = tmp_path / "plugins"
+    frameworks = tmp_path / "Frameworks"
+    for directory in (plugins, frameworks):
+        directory.mkdir()
+    monkeypatch.setattr(dev, "TESTING_PLUGINS", plugins)
+    monkeypatch.setattr(dev, "DEVELOPER_FRAMEWORKS", frameworks)
+    monkeypatch.setattr(dev, "uses_command_line_tools", lambda: command_line_tools)
+    monkeypatch.setattr(dev, "has_native_build_system", lambda: native)
+    return str(plugins), str(frameworks)
+
+
+def test_xcode_needs_no_test_flags(monkeypatch, tmp_path) -> None:
+    toolchain(monkeypatch, tmp_path, command_line_tools=False, native=False)
+    assert dev.test_flags() == []
+
+
+def test_the_command_line_tools_are_given_the_testing_plugin(
+    monkeypatch, tmp_path
+) -> None:
+    plugins, frameworks = toolchain(
+        monkeypatch, tmp_path, command_line_tools=True, native=False
+    )
+    flags = dev.test_flags()
+    assert flags == ["-Xswiftc", "-plugin-path", "-Xswiftc", plugins]
+    assert frameworks not in flags
+
+
+def test_the_native_build_system_is_also_given_the_frameworks(
+    monkeypatch, tmp_path
+) -> None:
+    plugins, frameworks = toolchain(
+        monkeypatch, tmp_path, command_line_tools=True, native=True
+    )
+    flags = dev.test_flags()
+    assert plugins in flags
+    assert ["-Xswiftc", "-F", "-Xswiftc", frameworks] == flags[4:8]
+    assert ["-Xlinker", "-rpath", "-Xlinker", frameworks] in [
+        flags[i : i + 4] for i in range(len(flags))
+    ]
+
+
+def test_a_swift_command_carries_the_build_flags(monkeypatch) -> None:
+    monkeypatch.setattr(dev, "swift_flags", lambda: ["--disable-sandbox"])
+    assert dev.swift_command("build", "--show-bin-path") == [
+        "swift",
+        "build",
+        "--disable-sandbox",
+        "--show-bin-path",
+    ]
