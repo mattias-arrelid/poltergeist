@@ -39,6 +39,33 @@ enum Permission {
   /// answered yes (measured on macOS 27.2).
   static var mayPostEvents: Bool { CGPreflightPostEventAccess() }
 
+  /// Whether macOS lets Poltergeist listen to input from other apps (Input
+  /// Monitoring, TCC service ListenEvent). Not needed so far: the global
+  /// monitors see the keys with the permission alone. On macOS 27.3,
+  /// listen-only event taps need it (docs/macos-27.3.md), and the monitors
+  /// may too. As with posting, the permission covers it without an entry of
+  /// its own: tccd said no while this said yes (measured on macOS 27.2).
+  static var mayListenToInput: Bool { CGPreflightListenEventAccess() }
+
+  /// Every answer macOS gives about the permissions, one line each: tccd's
+  /// and the public checks', which have disagreed before. For a report from
+  /// a macOS whose rules are not known yet (docs/macos-27.3.md). Asks tccd
+  /// three times, about 10 ms each: not for anything frequent.
+  static var report: [String] {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    func answer(_ allowed: Bool?) -> String { allowed.map { $0 ? "yes" : "no" } ?? "cannot ask" }
+    return [
+      "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion): "
+        + pane.path,
+      "tccd \(accessibilityService): \(answer(tccAllows(accessibilityService)))",
+      "tccd \(postEventService): \(answer(tccAllows(postEventService)))",
+      "tccd \(listenEventService): \(answer(tccAllows(listenEventService)))",
+      "AXIsProcessTrusted: \(answer(AXIsProcessTrusted()))",
+      "CGPreflightPostEventAccess: \(answer(CGPreflightPostEventAccess()))",
+      "CGPreflightListenEventAccess: \(answer(CGPreflightListenEventAccess()))",
+    ]
+  }
+
   /// Calls `handler` on the main thread whenever a permission changes, any
   /// app's: tccd says nothing about which. It posts the Darwin notification
   /// about 30 ms after each change it writes and not while idle (measured by
@@ -77,8 +104,10 @@ enum Permission {
   // looked up at run time, not linked, so that if it is ever gone the app
   // starts as before and falls back on the public checks.
 
-  /// tccd's name for the service. The SDK does not declare it.
+  /// tccd's names for the services. The SDK does not declare them.
   private static let accessibilityService = "kTCCServiceAccessibility"
+  private static let postEventService = "kTCCServicePostEvent"
+  private static let listenEventService = "kTCCServiceListenEvent"
 
   /// Posted by tccd after every change to a permission. Undocumented; the
   /// SDK declares no constant for it.

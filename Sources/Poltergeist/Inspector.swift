@@ -214,6 +214,9 @@ private struct InputSection: View {
       Fact(
         "Post events",
         status.mayPostEvents ? "allowed" : "not allowed — a virtual press may not arrive")
+      Fact(
+        "Input monitoring",
+        status.mayListenToInput ? "allowed" : "not allowed — needed only if keys go unseen")
       Fact("Pointer", InspectorText.point(state.pointer))
       Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
       Fact("Press", state.press)

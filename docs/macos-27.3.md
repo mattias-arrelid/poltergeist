@@ -63,13 +63,15 @@ Developers report, on 27.3 beta 2:
 | Bringing to front: `focus()`, AXRaise / AXFrontmost | Through AX | Refused for apps not chosen; `activate()` still works | Logged by the existing "did not become active" line |
 | Menu bar indicator | — | Shows on every gesture on another app's window | Say so in `docs/reference.md` once seen |
 | Stable signature (`dev.py`, CONTRIBUTING) | One grant survives rebuilds | Each new grant now costs several confirmations | Unchanged; matters more |
-| `tccutil reset Accessibility` (uninstall, `dev.py install` hint) | Resets the grant | Also needs `tccutil reset PostEvent`? | Test |
+| `tccutil reset Accessibility` (uninstall, `dev.py install` hint) | Resets the grant | Also needs `tccutil reset PostEvent`? | `docs/reference.md` lists both; test whether the second is needed |
 
 ## On a 27.3 machine or VM
 
 Install a fresh build (`dev.py install`), with no earlier grant
 (`tccutil reset Accessibility com.arrelid.poltergeist`). Open the inspector
-with **Detailed** on, and check each of these:
+with **Detailed** on, and check each of these. After each step, **Copy
+Settings** gives what tccd and the public checks answer (`Permission.report`),
+and the detailed log has the same each time a permission changes:
 
 1. **Request Access…**: is Poltergeist added to System & App Protection
    Override? Does any dialog show? Which pane does the deep link open, with
