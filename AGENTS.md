@@ -236,6 +236,11 @@ import` in the one file that needs it.
   main thread at gesture begin and updated with `DispatchQueue.main.async`.
   No `main.sync` from the driver's queue: the main thread waits on that queue
   in `endAndWait`.
+- An application that does not answer must not hold a gesture up. Every
+  Accessibility call has the 0.5 s timeout, set once for the process on the
+  system-wide element (`AXWindow.limitMessaging`); a window is described in
+  one round trip; and once a call goes unanswered, the rest of that update is
+  skipped and the application left alone for 250 ms.
 - Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
   inspector has one view per section, a 20 Hz pointer readout, and is not fed
   while the run loop is tracking a menu.

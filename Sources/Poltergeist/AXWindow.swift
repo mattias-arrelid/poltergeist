@@ -30,8 +30,18 @@ struct WindowInfo: Equatable, Sendable {
 struct AXWindow {
   let element: AXUIElement
 
-  /// How long a single Accessibility call may block on an unresponsive application.
-  static let messagingTimeout: Float = 0.5
+  /// How long a single Accessibility call may block on an unresponsive
+  /// application. macOS's own default is about 6 s.
+  private static let messagingTimeout: Float = 0.5
+
+  /// Sets `messagingTimeout` for every Accessibility call this process
+  /// makes: set on the system-wide element, it is the global timeout
+  /// (`AXUIElement.h`). Call once, at launch. Set on single elements instead,
+  /// it missed those made before the first hit-test, which never runs while
+  /// the click shield is up.
+  static func limitMessaging() {
+    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
+  }
 
   /// How long `focus()` waits for the application to become active, and how
   /// often it looks in the meantime.
@@ -51,33 +61,20 @@ struct AXWindow {
     return pid
   }
 
-  var title: String? { Self.attribute(element, kAXTitleAttribute) as? String }
-
-  var isFullScreen: Bool { Self.attribute(element, Self.fullScreenAttribute) as? Bool ?? false }
-
   /// The SDK declares no constant for this attribute; every app that has
   /// a full-screen mode answers to it.
   private static let fullScreenAttribute = "AXFullScreen"
 
-  var position: CGPoint? { try? positionResult.get() }
-
   var size: CGSize? {
-    guard let value = try? Self.axValue(element, kAXSizeAttribute).get() else { return nil }
-    var size = CGSize.zero
-    return AXValueGetValue(value, .cgSize, &size) ? size : nil
+    (try? Self.copy(element, kAXSizeAttribute).get()).flatMap(Self.size(of:))
   }
 
-  /// The position, or why it could not be had: the first thing asked of a
-  /// window, so where macOS refuses, this is where it says so.
-  private var positionResult: Result<CGPoint, AccessibilityFailure> {
-    Self.axValue(element, kAXPositionAttribute).flatMap { value in
-      var point = CGPoint.zero
-      return AXValueGetValue(value, .cgPoint, &point) ? .success(point) : .failure(.noValue)
-    }
-  }
-
+  /// Position and size, asked in one round trip.
   var frame: CGRect? {
-    guard let position, let size else { return nil }
+    guard let values = try? Self.copy(element, [kAXPositionAttribute, kAXSizeAttribute]).get(),
+      let position = (try? values[0].get()).flatMap(Self.point(of:)),
+      let size = (try? values[1].get()).flatMap(Self.size(of:))
+    else { return nil }
     return CGRect(origin: position, size: size)
   }
 
@@ -101,7 +98,6 @@ struct AXWindow {
   func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?) {
     let pid = processID
     let application = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
     let failure = [
       AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue),
       AXUIElementPerformAction(element, kAXRaiseAction as CFString),
@@ -145,13 +141,29 @@ struct AXWindow {
 
   /// Everything the inspector and signals want to know about the window, or
   /// why the window would not say.
+  ///
+  /// The attributes are asked in one round trip: an application that does
+  /// not answer then costs one timeout, not one for each. The position comes
+  /// first: where macOS refuses, this is where it says so.
   func describe(lookup: Lookup) -> Result<WindowInfo, AccessibilityFailure> {
-    let position: CGPoint
-    switch positionResult {
-    case .success(let value): position = value
+    let values: [Result<CFTypeRef, AccessibilityFailure>]
+    switch Self.copy(
+      element,
+      [kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, Self.fullScreenAttribute])
+    {
+    case .success(let copied): values = copied
     case .failure(let failure): return .failure(failure)
     }
-    guard let size else { return .failure(.noValue) }
+    let position: CGPoint
+    switch values[0] {
+    case .success(let value):
+      guard let point = Self.point(of: value) else { return .failure(.noValue) }
+      position = point
+    case .failure(let failure): return .failure(failure)
+    }
+    guard let size = (try? values[1].get()).flatMap(Self.size(of:)) else {
+      return .failure(.noValue)
+    }
     let frame = CGRect(origin: position, size: size)
     let pid = processID
     let application = NSRunningApplication(processIdentifier: pid)
@@ -160,12 +172,12 @@ struct AXWindow {
         processID: pid,
         bundleIdentifier: application?.bundleIdentifier,
         applicationName: application?.localizedName,
-        title: title,
+        title: (try? values[2].get()) as? String,
         windowID: windowID,
         frame: frame,
         canMove: canMove,
         canResize: canResize,
-        isFullScreen: isFullScreen,
+        isFullScreen: (try? values[3].get()) as? Bool ?? false,
         lookup: lookup
       ))
   }
@@ -247,13 +259,11 @@ struct AXWindow {
 
   private init(element: AXUIElement) {
     self.element = element
-    AXUIElementSetMessagingTimeout(element, Self.messagingTimeout)
   }
 
   /// Asks the Accessibility hit-test for the element under the point.
   private static func hitElement(at point: CGPoint) -> Result<AXUIElement, AccessibilityFailure> {
     let systemWide = AXUIElementCreateSystemWide()
-    AXUIElementSetMessagingTimeout(systemWide, messagingTimeout)
     var hit: AXUIElement?
     let error = AXUIElementCopyElementAtPosition(
       systemWide, Float(point.x), Float(point.y), &hit)
@@ -287,7 +297,6 @@ struct AXWindow {
     of target: ListedWindow
   ) -> Result<AXWindow?, AccessibilityFailure> {
     let application = AXUIElementCreateApplication(target.processID)
-    AXUIElementSetMessagingTimeout(application, messagingTimeout)
     let windows: [AXUIElement]
     switch copy(application, kAXWindowsAttribute) {
     case .success(let value): windows = value as? [AXUIElement] ?? []
@@ -349,12 +358,46 @@ struct AXWindow {
     return .success(value)
   }
 
-  private static func axValue(
-    _ element: AXUIElement, _ name: String
-  ) -> Result<AXValue, AccessibilityFailure> {
-    copy(element, name).flatMap { value in
-      CFGetTypeID(value) == AXValueGetTypeID() ? .success(value as! AXValue) : .failure(.noValue)
+  /// Several attributes in one round trip. The call as a whole can fail
+  /// (macOS refused, the application did not answer); otherwise each
+  /// attribute has its value, or the failure for it alone.
+  private static func copy(
+    _ element: AXUIElement, _ names: [String]
+  ) -> Result<[Result<CFTypeRef, AccessibilityFailure>], AccessibilityFailure> {
+    var values: CFArray?
+    let error = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &values)
+    if let failure = AccessibilityFailure(error) { return .failure(failure) }
+    guard let values = values as? [CFTypeRef], values.count == names.count else {
+      return .failure(.noValue)
     }
+    return .success(values.map(attributeResult(of:)))
+  }
+
+  /// One value from `copy(_:_:)`: without the option to stop at the first
+  /// error, a failure for one attribute comes as an `AXValue` holding the
+  /// `AXError`, and no value as `CFNull`.
+  private static func attributeResult(of value: CFTypeRef) -> Result<
+    CFTypeRef, AccessibilityFailure
+  > {
+    if CFGetTypeID(value) == CFNullGetTypeID() { return .failure(.noValue) }
+    guard CFGetTypeID(value) == AXValueGetTypeID() else { return .success(value) }
+    let axValue = value as! AXValue
+    guard AXValueGetType(axValue) == .axError else { return .success(value) }
+    var error = AXError.success
+    guard AXValueGetValue(axValue, .axError, &error) else { return .failure(.noValue) }
+    return .failure(AccessibilityFailure(error) ?? .noValue)
+  }
+
+  private static func point(of value: CFTypeRef) -> CGPoint? {
+    guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    return AXValueGetValue(value as! AXValue, .cgPoint, &point) ? point : nil
+  }
+
+  private static func size(of value: CFTypeRef) -> CGSize? {
+    guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    var size = CGSize.zero
+    return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
   }
 }
 
