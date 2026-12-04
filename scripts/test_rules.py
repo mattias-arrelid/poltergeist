@@ -1,0 +1,75 @@
+"""Tests for the project's own rules: each catches what it is for, and only that."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import rules
+
+CORE = "Sources/PoltergeistCore/Example.swift"
+APP = "Sources/Poltergeist/Example.swift"
+PERMISSION = "Sources/Poltergeist/Permission.swift"
+TEST = "Tests/PoltergeistCoreTests/ExampleTests.swift"
+
+
+def broken(path: str, line: str) -> list[str]:
+    return [found.split(": ")[1] for found in rules.violations(path, line)]
+
+
+CAUGHT = [
+    (CORE, "import AppKit", "core-imports"),
+    (CORE, "@preconcurrency import ApplicationServices", "core-imports"),
+    (CORE, "import SwiftUI", "core-imports"),
+    (TEST, "import XCTest", "swift-testing"),
+    (APP, "  @State private var isOn = false", "no-swiftui-macros"),
+    (APP, "#Preview { SettingsView() }", "no-swiftui-macros"),
+    (APP, "DispatchQueue.main.sync { work() }", "no-main-sync"),
+    (
+        APP,
+        "defaults.setPersistentDomain(domain, forName: name)",
+        "no-persistent-domain",
+    ),
+    (APP, '@_silgen_name("_AXUIElementGetWindow")', "no-silgen-name"),
+    (APP, "let trusted = AXIsProcessTrusted()", "permission-in-one-place"),
+    (APP, "CGPreflightPostEventAccess()", "permission-in-one-place"),
+    (APP, "if error.rawValue == -25208 {", "ax-error-by-name"),
+    (APP, 'trace("could not create a virtual mouse event")', "pointer-not-mouse"),
+    (APP, 'Text("Move the cursor")', "pointer-not-mouse"),
+]
+
+
+def test_a_rule_catches_what_it_is_for() -> None:
+    for path, line, rule in CAUGHT:
+        assert broken(path, line) == [rule], line
+
+
+ALLOWED = [
+    (CORE, "import Foundation"),
+    (CORE, "import CoreGraphics"),
+    (CORE, "import Synchronization"),
+    (APP, "import AppKit"),
+    (TEST, "import Testing"),
+    # Prose may name what the code must not use.
+    (APP, "/// rather than `@State`, which is a macro"),
+    (APP, "foo()  // not DispatchQueue.main.sync"),
+    (APP, 'let url = "https://example.com"  // AXIsProcessTrusted()'),
+    (PERMISSION, "AXIsProcessTrusted()"),
+    (APP, 'Text("Press (mouse button or trackpad)")'),
+    (APP, "case .mouseMoved, .leftMouseDown:"),
+    (APP, "let point = NSEvent.mouseLocation"),
+    (APP, "let width = -25"),
+]
+
+
+def test_and_only_that() -> None:
+    for path, line in ALLOWED:
+        assert broken(path, line) == [], line
+
+
+def test_the_repository_keeps_its_rules() -> None:
+    assert rules.check(Path(__file__).resolve().parent.parent) == []
+
+
+def test_an_xcode_project_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "Poltergeist.xcodeproj").mkdir()
+    assert [found.split(": ")[1] for found in rules.check(tmp_path)] == ["no-xcodeproj"]

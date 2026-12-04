@@ -71,7 +71,8 @@ enum Permission {
   /// about 30 ms after each change it writes and not while idle (measured by
   /// AltTab, `lwouis/alt-tab-macos`; here, on macOS 27.2, five switches
   /// toggled in System Settings gave five posts). The name is undocumented;
-  /// without it the status is read again only when a window opens.
+  /// without it the status is read again only while a window is open
+  /// (`SystemStatus`'s poll).
   @MainActor
   static func observeChanges(_ handler: @escaping @MainActor () -> Void) {
     var token: Int32 = 0

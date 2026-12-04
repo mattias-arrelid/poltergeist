@@ -30,8 +30,9 @@ focused. For them a move or resize gesture can have a **press**:
 | Press and hold | Hold the keys, press, drag      | A real press                           |
 | Virtual        | Hold the keys, move the pointer | A synthetic press, held by Poltergeist |
 
-With a press, an invisible window covers the screen while the keys are held,
-so the press never clicks the app underneath. **Bring the window to the
+With a press, an invisible window covers the screen — while the keys are
+held for press and hold, while the gesture runs for virtual — so the press
+never clicks the app underneath. **Bring the window to the
 front** turns on with a press, and can be set separately.
 
 For AeroSpace:

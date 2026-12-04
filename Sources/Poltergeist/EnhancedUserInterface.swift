@@ -14,6 +14,7 @@ import ApplicationServices
 /// Only an attribute that was on is turned off, and only that one is turned
 /// back on, so an application nobody had set it on is never touched.
 struct EnhancedUserInterface: @unchecked Sendable {  // AXUIElement; stays on the driver's queue
+  /// The SDK declares no constant for this attribute.
   private static let attribute = "AXEnhancedUserInterface"
   private let application: AXUIElement
 
@@ -24,7 +25,8 @@ struct EnhancedUserInterface: @unchecked Sendable {  // AXUIElement; stays on th
   static func suspend(processID: pid_t) -> Self? {
     let application = AXUIElementCreateApplication(processID)
     guard isOn(application) == true else { return nil }
-    // Electron applies the change and answers "not implemented" (-25208)
+    // Electron applies the change and answers "not implemented"
+    // (`AXError.notImplemented`)
     // all the same. Go by what the application reads afterwards, not by
     // that answer: trusting it left the attribute off after every gesture.
     AXUIElementSetAttributeValue(application, attribute as CFString, kCFBooleanFalse)
@@ -43,6 +45,6 @@ struct EnhancedUserInterface: @unchecked Sendable {  // AXUIElement; stays on th
     guard AXUIElementCopyAttributeValue(application, attribute as CFString, &value) == .success,
       let value, CFGetTypeID(value) == CFBooleanGetTypeID()
     else { return nil }
-    return CFBooleanGetValue((value as! CFBoolean))
+    return CFBooleanGetValue(unsafeDowncast(value, to: CFBoolean.self))
   }
 }

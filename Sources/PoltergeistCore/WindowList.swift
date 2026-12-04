@@ -43,16 +43,22 @@ public enum WindowList {
       // full-screen window) are often transparent, so look past them: wrongly
       // assuming "ours" only costs an ignored gesture, wrongly assuming
       // "theirs" crashes.
-      if window.layer == 0 { return nil }
+      if window.layer == normalLayer { return nil }
     }
     return nil
   }
 
+  /// The layer of normal windows: `kCGNormalWindowLevel`. Core uses
+  /// CoreGraphics for its geometry types only, so the value is named here.
+  static let normalLayer = 0
+  /// The Dock's layer: `kCGDockWindowLevel`.
+  static let dockLayer = 20
+
   /// The layers a window that can be moved or resized lives on: normal
-  /// windows (0) and the panels applications float above them (Finder's
-  /// Quick Look preview is on 3), up to but not including the Dock's (20).
-  /// From there up it is the Dock, the menu bar and overlays.
-  public static let windowLayers = 0..<20
+  /// windows and the panels applications float above them (Finder's Quick
+  /// Look preview is on 3), up to but not including the Dock's. From there
+  /// up it is the Dock, the menu bar and overlays.
+  public static let windowLayers = normalLayer..<dockLayer
 
   /// Other applications' windows under `point` that may be the one a gesture
   /// is meant for, front to back: the panels floating there, then the
@@ -72,7 +78,7 @@ public enum WindowList {
       && window.bounds.contains(point)
     {
       found.append(window)
-      if window.layer == 0 { break }
+      if window.layer == normalLayer { break }
     }
     return found
   }
