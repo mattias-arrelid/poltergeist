@@ -75,7 +75,8 @@ func traceDetail(_ message: @autoclosure () -> String) {
 }
 
 /// Something went wrong that the user set up and will want to know about: a
-/// command that failed. Logged whether or not the inspector is open, and
+/// command that failed, or a gesture macOS refused for want of the
+/// permission. Logged whether or not the inspector is open, and
 /// marked as an error there.
 func traceError(_ message: String) {
   Trace.emitError(message)

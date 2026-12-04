@@ -86,9 +86,13 @@ Commits.
   while the inspector's **System log** switch is on. That switch is off at
   every launch and must stay so: the lines carry window titles and the
   user's commands, and the unified log outlives the app. `traceError()` is
-  for what the user set up and went wrong (a command that failed): the
-  inspector keeps those while it is closed too, and the menu bar icon
-  carries a warning sign until the inspector is opened.
+  for what the user set up and went wrong (a command that failed, a gesture
+  macOS refused for want of the permission): the inspector keeps those while
+  it is closed too, and the menu bar icon carries a warning sign until the
+  inspector is opened. Every refused gesture is an error (refused moves and
+  resizes within one gesture are one). While the permission is missing the
+  icon carries the warning sign too, and the menu's first item opens
+  Settings; no window opens by itself.
   A message passed to `trace()` or `traceDetail()` is evaluated only while
   the log goes somewhere, so it never does anything itself: act first, then
   trace the result. With `focus()` inside a `trace()`, windows were brought

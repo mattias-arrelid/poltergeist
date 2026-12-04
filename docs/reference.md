@@ -125,8 +125,10 @@ defaults delete com.arrelid.poltergeist gestures    # back to the defaults
 
 **Inspector…** in the menu shows the keys held, the window under the
 pointer, the gesture in progress and a log of signals and commands. A failed
-command is logged in red, and the menu bar icon carries a warning sign until
-you look. **System log** also sends the log to the unified log until
+command, and a gesture macOS refuses for want of the permission, are logged
+in red, and the menu bar icon carries a warning sign until you look.
+While the permission is missing the icon carries the sign as well, and the
+menu starts with **Permission Needed — Open Settings…**. **System log** also sends the log to the unified log until
 Poltergeist quits (it contains window titles and commands):
 
 ```sh
