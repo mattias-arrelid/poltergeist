@@ -38,12 +38,30 @@ import Testing
 
   @Test func theLogKeepsOnlyTheLatestLines() {
     let state = InspectorState()
-    for number in 0..<2100 { state.append("line \(number)") }
+    // Past the slack of 200, it is cut back to the latest 2000.
+    for number in 0..<2201 { state.append("line \(number)") }
     #expect(state.log.count == 2000)
-    #expect(state.log.first?.text == "line 100")
-    #expect(state.log.last?.text == "line 2099")
+    #expect(state.log.first?.text == "line 201")
+    #expect(state.log.last?.text == "line 2200")
     // Lines keep their identity when older ones are dropped.
     #expect(Set(state.log.map(\.id)).count == 2000)
+  }
+
+  @Test func theLogMayRunOverByTheSlackBeforeItIsCut() {
+    let state = InspectorState()
+    for number in 0..<2200 { state.append("line \(number)") }
+    #expect(state.log.count == 2200)
+  }
+
+  @Test func aBatchIsAddedInOrder() {
+    let state = InspectorState()
+    let incoming = IncomingLines()
+    #expect(incoming.add("first", isError: false))
+    #expect(!incoming.add("second", isError: true))
+    state.append(incoming.takeAll())
+    #expect(state.log.map(\.text) == ["first", "second"])
+    #expect(state.unseenErrors == 1)
+    #expect(incoming.takeAll().isEmpty)
   }
 
   @Test func theCopiedLogNamesTheBuildAndMarksErrors() {

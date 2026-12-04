@@ -78,12 +78,19 @@ func testSignal(keys: String?) {
   // What the signals do is the point of this mode: show it, and fail if a
   // command did.
   let failed = Atomic<Bool>(false)
-  if !Trace.toStandardError {
-    Trace.setSink { print($0) }
-  }
-  Trace.setErrorSink { line in
-    failed.store(true, ordering: .relaxed)
-    if !Trace.toStandardError { FileHandle.standardError.write(Data("error: \(line)\n".utf8)) }
+  // Line by line, so the lines on stdout and the errors on stderr come out
+  // in the order they happened.
+  setvbuf(stdout, nil, _IOLBF, 0)
+  Trace.isWanted.store(true, ordering: .relaxed)
+  Trace.setSink { line, isError in
+    if isError { failed.store(true, ordering: .relaxed) }
+    // With POLTERGEIST_DEBUG the line is on stderr already.
+    guard !Trace.toStandardError else { return }
+    if isError {
+      FileHandle.standardError.write(Data("error: \(line)\n".utf8))
+    } else {
+      print(line)
+    }
   }
   for phase in [GestureEvent.Phase.begin, .end] {
     Signals.emit(
