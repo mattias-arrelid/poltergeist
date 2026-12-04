@@ -1,0 +1,110 @@
+# macOS 27.3 and the permission
+
+Working notes, written in December 2026 against macOS 27.3 betas 2 and 3,
+for the paths in Poltergeist that 27.3 may change. Delete this file once 27.3
+has shipped, every row below is settled, and what is still true has moved into
+`AGENTS.md` and `docs/reference.md`.
+
+## What changes
+
+macOS 27.0 renamed Privacy & Security → Accessibility to **Device Control
+and Data Access**. 27.3 (from beta 2) splits that list in two:
+
+- **Accessibility**, for assistive tools only (screen readers, voice
+  control). It has no + button.
+- **System & App Protection Override**, for apps that control other apps:
+  Poltergeist. The user grants it either for **specific apps** ("Choose
+  Apps", each one *Ask First* or *At Any Time*), or for everything ("Bypass
+  System Protections", behind a chain of warnings).
+
+Apple says that:
+
+- grants made before 27.3 stay in effect;
+- "known apps" keep the old experience (not defined; a self-signed app is
+  unlikely to be one);
+- entitlements that keep the old experience exist only for backup apps and
+  assistive tools, and their details are "available soon";
+- a transparency indicator shows while an app controls another one through
+  the override.
+
+Developers report, on 27.3 beta 2:
+
+- `AXIsProcessTrustedWithOptions` with the prompt option shows nothing, and
+  tccd logs "kTCCServiceAccessibility does not allow prompting". Switcher3way
+  reports no dialog on 27.0 either.
+- `x-apple.systempreferences:…?Privacy_Accessibility` opens the Override pane
+  (Cap), or does nothing (a forum report). DTS: that URL "has never been
+  documented".
+- Posting events is its own TCC service, PostEvent. It was always listed with
+  Accessibility, and on 27.3 it is listed under the Override. There is a
+  PostEvent bug in beta 2 (FB25626409; DTS knows the cause, and the fix is in
+  no seed yet).
+- Listen-only event taps need Input Monitoring. Nobody has reported on
+  `NSEvent` global monitors.
+- Under Choose Apps, Cap resized a chosen app's window with no further
+  prompt. With *Ask First*, macOS asks "Allow … to temporarily control …?".
+- DTS on 27.3 beta 3: it "changes a number of things in this space".
+
+## The paths, one by one
+
+| Path | Today | What 27.3 may do | Status |
+| --- | --- | --- | --- |
+| Asking for the permission: settings button, `AXIsProcessTrustedWithOptions` | Asks once, then opens the pane | The ask shows nothing: the first click does nothing visible | #10: on 27.3 the first click asks *and* opens the pane |
+| Deep link `Privacy_Accessibility` | Opens Device Control and Data Access | Opens the Override pane, or nothing | Unverified; one constant (`PermissionPane.settingsURL`, #10) |
+| The words: settings, inspector, README, reference, CONTRIBUTING | Said "Accessibility" | Pane renamed again | #9: names the pane by version (`PermissionPane`) |
+| `AXIsProcessTrusted()` gating lookups (`WindowDriver`) | Nothing is looked up without it | False under a per-app grant? Then nothing works although some apps are allowed | #8: no gating; the call's `AXError` decides |
+| Move and resize results (`AXWindow.setPosition` / `setSize`) | Ignored | Refused for apps not chosen | #8: the first refusal per gesture is logged |
+| Opening settings at launch when not granted (`AppDelegate`) | Shows the settings window | Under a per-app grant, at every launch? | Open: depends on what `AXIsProcessTrusted()` returns |
+| Virtual press: `CGEvent.post` (`VirtualPress`) | Posted, assumed to arrive | PostEvent refused or buggy; the press never arrives, so AeroSpace never sees a drag | #10: the inspector shows *Post events*, and the log says so |
+| *Ask First* prompt while the click shield is up | — | A system prompt in mid-gesture, maybe under the shield, which takes every press until the keys come up (1 s fallback) | Test first. If it is under the shield: lower the shield when the window refuses |
+| Global monitors: `flagsChanged`, `mouseMoved` (`GestureController.start`) | Work with Accessibility | May need Input Monitoring | Test. `CGPreflightListenEventAccess()` would tell |
+| `AXEnhancedUserInterface` on the target app (`EnhancedUserInterface`) | Set through AX on the app element | Refused for apps not chosen | Harmless: it is restored only if it was set |
+| Bringing to front: `focus()`, AXRaise / AXFrontmost | Through AX | Refused for apps not chosen; `activate()` still works | Logged by the existing "did not become active" line |
+| Menu bar indicator | — | Shows on every gesture on another app's window | Say so in `docs/reference.md` once seen |
+| Stable signature (`dev.py`, CONTRIBUTING) | One grant survives rebuilds | Each new grant now costs several confirmations | Unchanged; matters more |
+| `tccutil reset Accessibility` (uninstall, `dev.py install` hint) | Resets the grant | Also needs `tccutil reset PostEvent`? | Test |
+
+## On a 27.3 machine or VM
+
+Install a fresh build (`dev.py install`), with no earlier grant
+(`tccutil reset Accessibility com.arrelid.poltergeist`). Open the inspector
+with **Detailed** on, and check each of these:
+
+1. **Request Access…**: is Poltergeist added to System & App Protection
+   Override? Does any dialog show? Which pane does the deep link open, with
+   System Settings closed and with it already open?
+2. Grant **Choose Apps** with one app (TextEdit), *At Any Time*:
+   - What do the inspector's *Permission* and *Post events* rows say?
+   - Does a move work on TextEdit? On Safari (not chosen), what does the log
+     say?
+3. The same with *Ask First*: does the prompt appear, where, and does it
+   come up above the click shield (a press-and-hold gesture, and a virtual
+   press)?
+4. A virtual-press gesture: does AeroSpace see a drag? Does *Post events*
+   say allowed?
+5. Do the fn/control/option keys still reach the global monitor, both with
+   no Input Monitoring and with it?
+6. Grant **Bypass System Protections** and repeat 2 and 4.
+7. Upgrade a 27.2 machine that already has the grant: does everything keep
+   working with no new prompt?
+8. Is the transparency indicator in the menu bar on every gesture?
+9. After `tccutil reset Accessibility`, is the PostEvent grant gone too?
+
+Write down what you find against each path in the table, and act on it.
+
+## Sources
+
+- Apple: [Developer News, Nov 16 2026](https://developer.apple.com/news/?id=oqng0zjk),
+  [Support 149699](https://support.apple.com/en-us/149699),
+  [27.3 release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes)
+- Apple Developer Forums: [857997](https://developer.apple.com/forums/thread/857997)
+  (event taps, PostEvent, deep link; DTS),
+  [858535](https://developer.apple.com/forums/thread/858535) (PostEvent and
+  MDM, beta 2 bug)
+- Other developers: [CapSoftware/Cap#4424](https://github.com/CapSoftware/Cap/pull/4424)
+  (API behaviour, measured),
+  [OpenAdaptAI/OpenAdapt#2349](https://github.com/OpenAdaptAI/OpenAdapt/pull/2349),
+  [WhisKeySwitch/Switcher3way#108](https://github.com/WhisKeySwitch/Switcher3way/pull/108),
+  [rxhanson/Rectangle#1974](https://github.com/rxhanson/Rectangle/issues/1974),
+  [Raycast changelog](https://www.raycast.com/changelog) (2.14)
+- [Wojciech Kulik: the new warning](https://wojciechkulik.pl/blog/macos-27-3-new-accessibility-permission-warning-is-beyond-ridiculous/)
