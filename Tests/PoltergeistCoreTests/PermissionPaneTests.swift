@@ -37,9 +37,17 @@ import Testing
 
   @Test func whereMacOSShowsADialogTheButtonAsksWhilePoltergeistIsNotListed() {
     #expect(step(listed: false, on: older) == .ask)
-    // Asked before, in this launch or another, and still not listed: the
-    // dialog would come up again.
-    #expect(step(listed: false, asked: true, on: older) == .ask)
+  }
+
+  /// Asking puts Poltergeist in the list, but `isListed` may go on saying
+  /// it is not: the answer behind it kept its first value through a grant.
+  /// A second ask would put nothing on screen.
+  @Test func afterAskingTheButtonLeadsToSystemSettingsWhateverTheListSays() {
+    for pane in [older, newer] {
+      for listed in [false, true, nil] as [Bool?] {
+        #expect(step(listed: listed, asked: true, on: pane) == .openSettings)
+      }
+    }
   }
 
   @Test func whereItShowsNothingTheFirstClickAlsoOpensSystemSettings() {
@@ -55,11 +63,9 @@ import Testing
     }
   }
 
-  @Test func whereTheListCannotBeReadAskingOnceStandsInForIt() {
+  @Test func whereTheListCannotBeReadTheFirstClickAsks() {
     #expect(step(listed: nil, on: older) == .ask)
-    #expect(step(listed: nil, asked: true, on: older) == .openSettings)
     #expect(step(listed: nil, on: newer) == .askAndOpenSettings)
-    #expect(step(listed: nil, asked: true, on: newer) == .openSettings)
     #expect(step(granted: true, listed: nil, on: older) == .openSettings)
   }
 }

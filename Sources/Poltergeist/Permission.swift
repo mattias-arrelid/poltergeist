@@ -93,7 +93,8 @@ enum Permission {
       "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion): "
         + pane.path,
       "tccd \(accessibilityService): \(answer(tccAllows(accessibilityService)))",
-      "tccd \(accessibilityService), in the list: \(answer(isListed))",
+      "tccd \(accessibilityService), in the list (may be as first read): "
+        + answer(isListed) + (preflightAnswer.map { " (TCCAccessPreflight \($0))" } ?? ""),
       "tccd \(postEventService), own entry: \(answer(tccAllows(postEventService)))",
       "tccd \(listenEventService), own entry: \(answer(tccAllows(listenEventService)))",
       "AXIsProcessTrusted (cached in this process): \(answer(AXIsProcessTrusted()))",
@@ -130,22 +131,25 @@ enum Permission {
   /// it is not (`PermissionStep`): once it is, asking shows nothing, so the
   /// button opens the pane instead.
   ///
-  /// `TCCAccessPreflight` answers 2 while there is no entry, and 0 once
-  /// there is, switched on or off (measured by AltTab,
-  /// `lwouis/alt-tab-macos`, on macOS 27). Any other answer has not been
-  /// seen, and says nothing here.
+  /// `TCCAccessPreflight` answers 0 for an entry switched on, 1 for one
+  /// switched off and 2 for none (macOS 27.2.1), but keeps its first answer
+  /// through the run: started switched off and then granted, it still said
+  /// 1. So it is taken only for whether there is an entry, as AltTab
+  /// (`lwouis/alt-tab-macos`) decides it: 2 is none, anything else one.
+  /// Even that may be stale after asking adds the entry, which is why
+  /// `PermissionStep` counts having asked as listed.
   static var isListed: Bool? {
-    guard let preflight = tccAccessPreflight else { return nil }
-    switch preflight(accessibilityService as CFString, nil) {
-    case preflightNoEntry: return false
-    case preflightEntry: return true
-    default: return nil
-    }
+    preflightAnswer.map { $0 != preflightNoEntry }
   }
 
-  /// `TCCAccessPreflight`'s answers, as measured; TCC.framework declares no
-  /// names for them.
-  private static let preflightEntry: Int32 = 0
+  /// `TCCAccessPreflight`'s answer itself, for the report: what it says
+  /// with an entry switched on or off is not settled.
+  private static var preflightAnswer: Int32? {
+    tccAccessPreflight.map { $0(accessibilityService as CFString, nil) }
+  }
+
+  /// `TCCAccessPreflight`'s answer while there is no entry, as measured;
+  /// TCC.framework declares no names for its answers.
   private static let preflightNoEntry: Int32 = 2
 
   /// The app, to be dragged into the list in System Settings, which adds it

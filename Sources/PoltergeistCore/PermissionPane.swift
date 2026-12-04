@@ -63,12 +63,16 @@ public enum PermissionStep: Equatable, Sendable {
   ///
   /// - Parameters:
   ///   - isListed: whether Poltergeist is in the list, or `nil` where that
-  ///     cannot be told. Then asking once per launch (`hasAsked`) stands in
-  ///     for it: the dialog has come up by then, if it was going to.
+  ///     cannot be told.
+  ///   - hasAsked: whether it was asked during this launch. Then it is in
+  ///     the list whatever `isListed` says: the answer behind that kept its
+  ///     first value through a grant (`Permission.isListed`), so it may not
+  ///     show the entry asking just made, and a second ask would put
+  ///     nothing on screen.
   public static func next(
     isGranted: Bool, isListed: Bool?, hasAsked: Bool, pane: PermissionPane
   ) -> Self {
-    if isGranted || (isListed ?? hasAsked) { return .openSettings }
+    if isGranted || isListed == true || hasAsked { return .openSettings }
     return pane.showsPrompt ? .ask : .askAndOpenSettings
   }
 }
