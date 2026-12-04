@@ -66,6 +66,27 @@ enum Permission {
     ]
   }
 
+  /// Has every application drop what it remembers about whether Poltergeist
+  /// may control it. Call once tccd has the change written.
+  ///
+  /// Each application that answers Accessibility calls keeps, per caller,
+  /// whether the caller is allowed (`_gPortAccessStatusCache` in HIServices),
+  /// and forgets it only when the caller's process ends or when the
+  /// distributed notification `com.apple.accessibility.api` arrives. System
+  /// Settings posts that before tccd has written the change, and while it
+  /// asks for Touch ID or a password the write comes late: a call in between
+  /// (the inspector asks about the window under the pointer ten times a
+  /// second) gets the old answer, which the application then keeps. Granted
+  /// while Poltergeist ran, gestures were refused until it restarted; revoked,
+  /// some applications' windows still moved (measured on macOS 27.2.1).
+  /// Posting the notification again after the write makes every application
+  /// ask tccd afresh, as System Settings meant it to.
+  static func announceChange() {
+    DistributedNotificationCenter.default().postNotificationName(
+      Notification.Name(accessibilityChangeNotification), object: nil, userInfo: nil,
+      deliverImmediately: true)
+  }
+
   /// Calls `handler` on the main thread whenever a permission changes, any
   /// app's: tccd says nothing about which. It posts the Darwin notification
   /// about 30 ms after each change it writes and not while idle (measured by
@@ -113,6 +134,10 @@ enum Permission {
   /// Posted by tccd after every change to a permission. Undocumented; the
   /// SDK declares no constant for it.
   private static let changeNotification = "com.apple.tcc.access.changed"
+
+  /// What HIServices listens to, to forget who may make Accessibility calls.
+  /// Undocumented; the SDK declares no constant for it.
+  private static let accessibilityChangeNotification = "com.apple.accessibility.api"
 
   /// Where the function lives. The SDK has no constant for the path.
   private static let tccFrameworkPath = "/System/Library/PrivateFrameworks/TCC.framework/TCC"

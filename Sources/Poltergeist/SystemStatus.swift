@@ -63,7 +63,13 @@ final class SystemStatus {
 
   private func refreshPermission() {
     let granted = Permission.isGranted
-    if granted != isGranted { isGranted = granted }
+    if granted != isGranted {
+      isGranted = granted
+      // tccd has it written now; the applications may still go by the old
+      // answer until they are told again.
+      Permission.announceChange()
+      traceDetail("the permission is \(granted ? "granted" : "revoked"); told the applications")
+    }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
     let listen = Permission.mayListenToInput

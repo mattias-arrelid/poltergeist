@@ -238,6 +238,12 @@ import` in the one file that needs it.
   tccd's PostEvent entry is not asked: the Accessibility grant also allows
   posting, and with no PostEvent entry tccd says no while
   `CGPreflightPostEventAccess()` rightly says yes.
+- Every application that answers Accessibility calls remembers, per caller,
+  whether the caller may make them, and forgets only when the caller quits
+  or `com.apple.accessibility.api` is posted. System Settings posts it
+  before tccd writes the change, so an application can keep the old answer:
+  a grant made while Poltergeist ran was refused until a restart. When tccd
+  says the permission changed, `Permission.announceChange()` posts it again.
 - Never ask `AXIsProcessTrusted()` whether to make an Accessibility call:
   make it, and read its `AXError` (`AccessibilityFailure`, in Core). From
   macOS 27.3 the permission can cover some applications and not others, and
