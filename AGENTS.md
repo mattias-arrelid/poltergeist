@@ -2,9 +2,9 @@
 
 macOS 27+ menu bar app: modifier keys move and resize the window under the
 pointer, with any number of gestures that emit begin/end signals. `README.md`
-is kept short; `docs/reference.md` describes the behaviour, and its
-preferences and signal tables are a public interface — keep them in step with `PreferenceKey`, `WindowGesture` and
-`GestureEvent`. `docs/macos-27.3.md` lists what macOS 27.3's permission
+is kept short; `docs/reference.md` describes the behaviour. Its preferences
+and signal tables are a public interface, which `ReferenceDocTests` holds to
+`PreferenceKey`, `WindowGesture` and `GestureEvent`. `docs/macos-27.3.md` lists what macOS 27.3's permission
 changes may break and how to test it; read it before touching the permission,
 and update it when a row is settled.
 
