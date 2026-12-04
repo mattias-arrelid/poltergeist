@@ -49,6 +49,9 @@ final class WindowDriver: Sendable {
     /// Whether a refused move or resize has been logged: once per gesture,
     /// not at pointer rate.
     var hasReportedFailure = false
+    /// Until when the application is left alone, after it did not answer.
+    var quietUntil: DispatchTime?
+    var isQuiet: Bool { quietUntil.map { $0 > .now() } ?? false }
     /// Turned off for the gesture; turned back on when it ends.
     let enhancedUserInterface: EnhancedUserInterface?
 
@@ -186,10 +189,15 @@ final class WindowDriver: Sendable {
     if let previous {
       window = previous.window
       // Described afresh where that is possible: the window has changed since.
-      info =
-        (window as? AXWindow).flatMap { try? $0.describe(lookup: previous.info.lookup).get() }
-        ?? previous.info
-      info.frame = window.frame ?? info.frame
+      // Where it is not, at least its frame is read again.
+      if let described = (window as? AXWindow).flatMap({
+        try? $0.describe(lookup: previous.info.lookup).get()
+      }) {
+        info = described
+      } else {
+        info = previous.info
+        info.frame = window.frame ?? info.frame
+      }
       traceDetail("\(name): carrying on with the window the flight began with")
     } else if let own {
       // One of our own windows: driven through AppKit, no Accessibility
@@ -270,7 +278,7 @@ final class WindowDriver: Sendable {
     var enhancedUserInterface: EnhancedUserInterface?
     if window is AXWindow, gesture.operation != .nativeMove {
       enhancedUserInterface = EnhancedUserInterface.suspend(
-        processID: info.processID, messagingTimeout: AXWindow.messagingTimeout)
+        processID: info.processID)
       if enhancedUserInterface != nil {
         traceDetail("\(name): enhanced user interface of \(label) off for the gesture")
       }
@@ -304,6 +312,13 @@ final class WindowDriver: Sendable {
 
   private func applyLatest() {
     let session = session.withLock { $0 }
+    // An application that did not answer is given time before it is asked
+    // again: every call would block for the whole timeout. The pointer stays
+    // pending, and `isScheduled` set, so this comes back for it.
+    if let session, session.isQuiet, let quietUntil = session.quietUntil {
+      queue.asyncAfter(deadline: quietUntil) { self.applyLatest() }
+      return
+    }
     let pointer = pending.withLock { pending -> CGPoint? in
       pending.isScheduled = false
       // A pointer for a gesture whose session is not made yet stays, for the
@@ -317,6 +332,15 @@ final class WindowDriver: Sendable {
       dx: pointer.x - session.startPointer.x, dy: pointer.y - session.startPointer.y)
     let window = session.window
 
+    /// Reports how a call went; false if the application did not answer, and
+    /// so the rest of this update is not worth waiting for.
+    func went(_ failure: AccessibilityFailure?) -> Bool {
+      report(failure, in: &session)
+      guard failure == .noAnswer else { return true }
+      session.quietUntil = .now() + Self.quietAfterNoAnswer
+      return false
+    }
+
     switch session.gesture.operation {
     case .nativeMove:
       // Watch only: macOS is moving the window. One of our own windows has to
@@ -329,38 +353,43 @@ final class WindowDriver: Sendable {
     case .move:
       let target = ResizeGeometry.frame(from: session.startFrame, movedBy: translation)
       guard target.origin != session.lastApplied.origin else { return }
-      report(window.setPosition(target.origin), in: &session)
-      session.lastApplied = target
+      // Not applied if the application did not answer: tried again later.
+      if went(window.setPosition(target.origin)) { session.lastApplied = target }
 
     case .resize:
       let mode = session.gesture.resizeMode
       let target = ResizeGeometry.frame(
         from: session.startFrame, dragging: session.corner, by: translation, mode: mode)
       guard target != session.lastApplied else { return }
+      var answered: Bool
       if session.corner == .bottomRight && mode != .symmetric {
         // The origin is the fixed point: only the size changes.
-        report(window.setSize(target.size), in: &session)
+        answered = went(window.setSize(target.size))
       } else {
-        report(window.setPosition(target.origin), in: &session)
-        report(window.setSize(target.size), in: &session)
+        answered = went(window.setPosition(target.origin)) && went(window.setSize(target.size))
         // The application may refuse the size (minimum size, size
         // increments). Keep the fixed point pinned regardless.
-        if let actual = window.size, !ResizeGeometry.took(actual, asked: target.size) {
+        if answered, let actual = window.size, !ResizeGeometry.took(actual, asked: target.size) {
           let corrected = ResizeGeometry.anchoredFrame(
             start: session.startFrame, corner: session.corner, size: actual, mode: mode)
-          report(window.setPosition(corrected.origin), in: &session)
+          answered = went(window.setPosition(corrected.origin))
         }
       }
-      session.lastApplied = target
+      // Not applied if the application did not answer: tried again later.
+      if answered { session.lastApplied = target }
     }
 
     // Only `finish()` and `begin` change it, on this queue: it is still there.
     let updated = session
     self.session.withLock { $0 = updated }
-    if isInspecting.load(ordering: .relaxed) {
+    // Not read back from an application that has just not answered.
+    if isInspecting.load(ordering: .relaxed), !updated.isQuiet {
       observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
     }
   }
+
+  /// How long an application that did not answer is left alone.
+  private static let quietAfterNoAnswer: DispatchTimeInterval = .milliseconds(250)
 
   /// Logs the first move or resize of a gesture that the window refused. The
   /// gesture goes on: an application that was busy may answer the next one,
