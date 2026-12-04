@@ -84,9 +84,12 @@ final class WindowDriver: Sendable {
     var generation = 0
     var isScheduled = false
 
-    /// A gesture begins or ends: no pointer so far belongs to what comes next.
+    /// A gesture begins or ends: no pointer so far belongs to what comes next,
+    /// and an update scheduled for the last one — perhaps waiting out an
+    /// application that did not answer — does not hold up the next one's.
     mutating func nextGeneration() -> Int {
       pointer = nil
+      isScheduled = false
       generation += 1
       return generation
     }
@@ -310,8 +313,11 @@ final class WindowDriver: Sendable {
     let session = session.withLock { $0 }
     // An application that did not answer is given time before it is asked
     // again: every call would block for the whole timeout. The pointer stays
-    // pending, and `isScheduled` set, so this comes back for it.
-    if let session, session.isQuiet, let quietUntil = session.quietUntil {
+    // pending, and `isScheduled` set, so this comes back for it. Only for
+    // the gesture still going on: the next one's updates do not wait.
+    if let session, session.isQuiet, let quietUntil = session.quietUntil,
+      pending.withLock({ $0.generation }) == session.generation
+    {
       queue.asyncAfter(deadline: quietUntil) { self.applyLatest() }
       return
     }
@@ -348,8 +354,11 @@ final class WindowDriver: Sendable {
       {
         answered = went(window.setPosition(origin))
       }
-      // Not applied if the application did not answer: tried again later.
-      if answered { session.lastApplied = step.target }
+      if answered {
+        session.lastApplied = step.target
+      } else {
+        retryAfterQuiet(pointer, for: session)
+      }
     } else {
       // A native move. Watch only: macOS is moving the window. One of our
       // own windows has to be asked where it is now (so the end signal
@@ -365,6 +374,25 @@ final class WindowDriver: Sendable {
     // Not read back from an application that has just not answered.
     if isInspecting.load(ordering: .relaxed), !updated.isQuiet {
       observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
+    }
+  }
+
+  /// Asks for `pointer` again once the application's quiet is over, unless
+  /// a newer pointer is pending by then: it may be the last one the gesture
+  /// gets, and a resize from any corner but the bottom-right would leave the
+  /// window's fixed corner moved.
+  private func retryAfterQuiet(_ pointer: CGPoint, for session: Session) {
+    guard let quietUntil = session.quietUntil else { return }
+    let needsScheduling = pending.withLock { pending in
+      guard pending.generation == session.generation else { return false }
+      if pending.pointer == nil { pending.pointer = pointer }
+      // One already scheduled waits out the quiet by itself.
+      if pending.isScheduled { return false }
+      pending.isScheduled = true
+      return true
+    }
+    if needsScheduling {
+      queue.asyncAfter(deadline: quietUntil) { self.applyLatest() }
     }
   }
 
@@ -393,7 +421,8 @@ final class WindowDriver: Sendable {
     traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
   }
 
-  private static func applicationLabel(_ processID: pid_t) -> String {
+  /// The application's name, or its process id when it has none.
+  static func applicationLabel(_ processID: pid_t) -> String {
     NSRunningApplication(processIdentifier: processID)?.localizedName ?? "pid \(processID)"
   }
 

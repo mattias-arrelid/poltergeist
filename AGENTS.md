@@ -243,7 +243,9 @@ import` in the one file that needs it.
   Accessibility call has the 0.5 s timeout, set once for the process on the
   system-wide element (`AXWindow.limitMessaging`); a window is described in
   one round trip; and once a call goes unanswered, the rest of that update is
-  skipped and the application left alone for 250 ms.
+  skipped and the application left alone for 250 ms. The unanswered pointer
+  is asked for again after that, unless a newer one came: it may be the
+  gesture's last. The quiet holds up only its own gesture's updates.
 - Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
   inspector has one view per section, a 20 Hz pointer readout, takes its log
   lines in batches (every 50 ms at most), and is not fed while the run loop is
@@ -292,7 +294,10 @@ import` in the one file that needs it.
   press can come at any moment) and while any gesture with a press runs. The
   press — real or virtual — lands on it. There is no event tap.
 - The virtual press is posted only once the window list confirms the shield
-  is frontmost under the pointer, so it cannot click an app. The one window
+  is frontmost under the pointer, so it cannot click an app. It is tried at
+  the gesture's begin, then on each tick (not on every event too: each try
+  reads the window list on the main thread); a wait of over 100 ms is logged
+  once, with whose window is in the way. The one window
   looked past is VoiceOver's cursor overlay: above the shield, over every
   screen, and transparent to presses. Only a VoiceOver window covering the
   whole shield window counts as that; its caption panel and menus do not.
