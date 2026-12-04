@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     _ = Services.statusItem
     // No permission prompt here: the settings window explains what is needed
     // and has the button that leads to it.
-    if !AXWindow.isTrusted {
+    if !Permission.isGranted {
       Services.settingsWindow.show()
     }
     // Route `kill` / `pkill` through the normal quit path, so a gesture in

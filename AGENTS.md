@@ -46,7 +46,8 @@ Commits.
   `WindowDriver` (serial queue, latest-wins coalescing) → `AXWindow`
   (blocking Accessibility IPC) or `OwnWindow` (AppKit), and `Signals`
   (notification + commands). `Services` in `AppDelegate.swift` wires the
-  long-lived objects together.
+  long-lived objects together. `Permission` asks macOS about the permission
+  and opens System Settings.
 - `Sources/AXPrivate` — a C header: the declaration of the one private
   function the app calls. The empty `AXPrivate.c` next to it is there because
   SwiftPM does not build a target without a source file.
@@ -327,8 +328,14 @@ import` in the one file that needs it.
   copy/paste in text fields are its key equivalents.
 - Show windows with `NSWindow.bringToFront()`. Activation is a request macOS
   may decline, which leaves the window behind other apps.
-- Never prompt for Accessibility at launch. The settings button does one
-  thing per click: ask macOS, or open the settings pane.
+- Never ask macOS for the permission at launch. The settings button puts
+  one thing on screen per click: where macOS shows a dialog (27.0 to 27.2)
+  it asks, and the next click opens the pane; where asking shows nothing
+  (27.3) one click asks and opens the pane (`PermissionStep`, in Core).
+- Everything the app asks macOS about the permission — granted, may post
+  events, asking, opening System Settings — is in `Permission.swift`, and
+  nothing about it anywhere else. What differs between macOS versions is
+  decided in Core (`PermissionPane`).
 - With `showInDock`, the app is `.regular` only while one of its windows is
   open. Report "open" before bringing the window forward.
 

@@ -195,7 +195,13 @@ final class GestureController {
         guard shield.isFrontmost(at: pointer) else { continue }
         VirtualPress.post(.leftMouseDown, at: pointer)
         engine.virtualPressPosted()
-        trace("virtual press started")
+        // Posted either way: macOS's answer to the question is not known to
+        // be the last word on whether the press arrives (docs/macos-27.3.md).
+        trace(
+          Permission.mayPostEvents
+            ? "virtual press started"
+            : "virtual press started, but macOS says Poltergeist may not post events: it may not arrive"
+        )
       case .endVirtualPress(let ending):
         endVirtualPress(ending, at: pointer)
       case .begin(let gesture, let onSameWindow):
