@@ -60,6 +60,14 @@ enum Permission {
     return check(service as CFString, ownAuditToken, nil)
   }
 
+  /// The app, to be dragged into the list in System Settings, which adds it
+  /// as + would. `nil` for a bare binary, as Xcode runs it: there is no app
+  /// to add, and the list only takes apps.
+  static var applicationURL: URL? {
+    let url = Bundle.main.bundleURL
+    return url.pathExtension == "app" ? url : nil
+  }
+
   // MARK: Private to macOS
   //
   // No public API says whether a permission is granted now: the public

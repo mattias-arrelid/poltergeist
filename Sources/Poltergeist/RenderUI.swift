@@ -34,6 +34,14 @@ func renderUI(to directory: String?) {
     to: "\(directory)/settings-expanded-later.png",
     afterFirstLayout: { laterState.expanded = Set(settings.rows.prefix(1).map(\.id)) })
 
+  // Without the permission: the row to drag the app into System Settings
+  // appears. (Only from the built app; a bare binary has no app to drag.)
+  render(
+    SettingsView(
+      settings: settings, state: SettingsViewState(), status: .withoutPermission(),
+      showInspector: {}),
+    to: "\(directory)/settings-permission-needed.png")
+
   // The menu bar icon, enlarged: without and with errors, each also as the
   // menu bar dims it while gestures are off (approximated here).
   render(

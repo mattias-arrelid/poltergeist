@@ -15,6 +15,14 @@ final class SystemStatus {
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
+  /// For `--render-ui`: a status that reports the permission as missing,
+  /// so the rows shown only then can be looked at.
+  static func withoutPermission() -> SystemStatus {
+    let status = SystemStatus()
+    status.isGranted = false
+    return status
+  }
+
   @ObservationIgnored private var openWindows = 0
   @ObservationIgnored private var timer: Timer?
 
