@@ -249,9 +249,10 @@ import` in the one file that needs it.
   Accessibility call: make it, and read its `AXError` (`AccessibilityFailure`,
   in Core). From macOS 27.3 the permission can cover some applications and
   not others, and only the answer to the call says which.
-  `AXIsProcessTrusted()` is for telling the user, not for deciding. A
-  refused move or resize is logged once per gesture, and the gesture goes
-  on.
+  `AXIsProcessTrusted()` is not asked at all, unless tccd cannot be: while
+  Poltergeist is not trusted, asking it adds Poltergeist to the list in
+  System Settings, switched off. A refused move or resize is logged once per
+  gesture, and the gesture goes on.
 - While a gesture runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
   and back on after the end commands. Chromium and Electron apps draw frames
