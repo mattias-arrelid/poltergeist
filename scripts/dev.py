@@ -89,6 +89,10 @@ TESTING_PLUGINS = COMMAND_LINE_TOOLS / "usr/lib/swift/host/plugins/testing"
 DEVELOPER_FRAMEWORKS = COMMAND_LINE_TOOLS / "Library/Developer/Frameworks"
 DEVELOPER_LIBRARIES = COMMAND_LINE_TOOLS / "Library/Developer/usr/lib"
 
+# The Python tools `check` and `format` run, each at a fixed version, so that
+# a new release cannot fail the checks without a change here. Bumped by hand.
+PYTHON_TOOLS = {"ruff": "0.17.6", "ty": "1.1.0", "pytest": "9.2.0"}
+
 NATIVE_DEPRECATION = "'--build-system native' has been deprecated"
 # The newest Swift release without the fix for the slow rebuilds described at
 # has_native_build_system().
@@ -218,9 +222,14 @@ def test(_: argparse.Namespace) -> None:
     swift("test", *test_flags())
 
 
+def uvx(tool: str) -> tuple[str, str]:
+    """`uvx` with one of `PYTHON_TOOLS`, at its pinned version."""
+    return "uvx", f"{tool}@{PYTHON_TOOLS[tool]}"
+
+
 def format_sources(_: argparse.Namespace) -> None:
     run("swift", "format", "--in-place", "--recursive", *SWIFT_SOURCES, cwd=ROOT)
-    run("uvx", "ruff", "format", "scripts", cwd=ROOT)
+    run(*uvx("ruff"), "format", "scripts", cwd=ROOT)
 
 
 def check(arguments: argparse.Namespace) -> None:
@@ -232,10 +241,10 @@ def check(arguments: argparse.Namespace) -> None:
     in Swift 6 language mode, so data-race safety is checked on every build.
     """
     run("swift", "format", "lint", "--strict", "--recursive", *SWIFT_SOURCES, cwd=ROOT)
-    run("uvx", "ruff", "format", "--check", "scripts", cwd=ROOT)
-    run("uvx", "ruff", "check", "scripts", cwd=ROOT)
-    run("uvx", "ty", "check", "scripts", cwd=ROOT)
-    run("uvx", "pytest", "--quiet", "scripts", cwd=ROOT)
+    run(*uvx("ruff"), "format", "--check", "scripts", cwd=ROOT)
+    run(*uvx("ruff"), "check", "scripts", cwd=ROOT)
+    run(*uvx("ty"), "check", "scripts", cwd=ROOT)
+    run(*uvx("pytest"), "--quiet", "scripts", cwd=ROOT)
     test(arguments)
 
 
