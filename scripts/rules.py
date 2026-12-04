@@ -172,33 +172,3 @@ def commit_message_problem(message: str) -> str | None:
         f"{summary!r} is not a Conventional Commit. Write "
         f"'<type>[(scope)][!]: <summary>', with a type of {', '.join(COMMIT_TYPES)}."
     )
-
-
-# A bare `swift build` or `swift test` as a command of its own: at the start
-# of a line, or after a separator or a shell keyword.
-_BARE_SWIFT = re.compile(
-    r"(?:^|[;&|(\n]|\bthen|\bdo|\belse)\s*swift\s+(?:build|test)\b", re.MULTILINE
-)
-# What the shell does not run as commands: the body of a here-document, and
-# quoted strings. Text written to a file or passed as an argument may well
-# mention `swift build`.
-_HEREDOC = re.compile(
-    r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.DOTALL | re.MULTILINE
-)
-_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
-
-
-def agent_command_problem(command: str) -> str | None:
-    """Why an agent should not run `command`, or None.
-
-    For the Claude Code hook in `.claude/settings.json`: what AGENTS.md asks
-    of agents' commands, where a pattern can tell.
-    """
-    commands = _QUOTED.sub("''", _HEREDOC.sub("", command))
-    if _BARE_SWIFT.search(commands):
-        return (
-            "Go through dev.py rather than bare `swift build` / `swift test`: "
-            "`uv run scripts/dev.py test`, `check` or `bundle`. It carries the "
-            "toolchain workarounds (AGENTS.md → Toolchain)."
-        )
-    return None

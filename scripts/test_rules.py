@@ -91,27 +91,3 @@ def test_a_conventional_commit_passes() -> None:
 def test_anything_else_is_refused() -> None:
     for message in ("Fix the caption", "fix:no space", "fixes: the caption", "wip", ""):
         assert rules.commit_message_problem(message) is not None, message
-
-
-def test_bare_swift_builds_are_refused_to_agents() -> None:
-    for command in (
-        "swift build",
-        "swift test --filter GestureEngineTests",
-        "cd repo && swift build -c release",
-        "for i in 1 2; do swift build; done",
-        "echo start\nswift test",
-    ):
-        assert rules.agent_command_problem(command) is not None, command
-
-
-def test_and_other_commands_are_not() -> None:
-    for command in (
-        "uv run scripts/dev.py test",
-        "swift format lint --strict --recursive Sources",
-        "swift --version",
-        "rg 'swift build' AGENTS.md",
-        "git commit -m 'docs: say swift build is wrapped'",
-        'git commit -m "docs: && swift test is wrapped"',
-        "cat > notes.txt <<'EOF'\nswift build\n  && swift test\nEOF\necho done",
-    ):
-        assert rules.agent_command_problem(command) is None, command
