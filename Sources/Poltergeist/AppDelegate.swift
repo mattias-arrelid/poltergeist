@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   @objc private func showInspector() { Services.inspectorWindow.show() }
 
   func applicationWillTerminate(_ notification: Notification) {
-    Services.gestures.stop()
+    Services.gestures.stop(waitingForEnd: true)
   }
 
   /// Opening the app while it is already running shows the settings window —

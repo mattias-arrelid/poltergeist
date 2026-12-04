@@ -112,7 +112,8 @@ Each gesture is a dictionary:
 
 Modifier names: `fn` (`function`, `globe`), `control` (`ctrl`), `option`
 (`opt`, `alt`), `command` (`cmd`), `shift`. Booleans can be `1`/`0`,
-`yes`/`no` or `true`/`false`. An entry that cannot be understood is skipped.
+`yes`/`no` or `true`/`false`. An entry that cannot be understood is skipped,
+and kept as it is when the settings window writes the list.
 
 ```sh
 defaults write com.arrelid.poltergeist gestures -array-add \
@@ -141,7 +142,7 @@ From a terminal:
 APP=/Applications/Poltergeist.app/Contents/MacOS/Poltergeist
 $APP --print-settings           # the preferences as the app understands them
 $APP --listen                   # every notification, one JSON object per line
-$APP --test-signal fn+control   # send a gesture's begin and end
+$APP --test-signal fn+control   # send a gesture's begin and end; exit 1 if a command fails
 POLTERGEIST_DEBUG=1 $APP        # the log on stderr (2: detailed)
 ```
 

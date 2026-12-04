@@ -1,5 +1,6 @@
 import AppKit
 import PoltergeistCore
+import Synchronization
 
 let usage = """
   usage: Poltergeist [option]
@@ -74,6 +75,16 @@ func testSignal(keys: String?) {
       Data("usage: Poltergeist --test-signal <keys>   (configured: \(known))\n".utf8))
     exit(2)
   }
+  // What the signals do is the point of this mode: show it, and fail if a
+  // command did.
+  let failed = Atomic<Bool>(false)
+  if !Trace.toStandardError {
+    Trace.setSink { print($0) }
+  }
+  Trace.setErrorSink { line in
+    failed.store(true, ordering: .relaxed)
+    if !Trace.toStandardError { FileHandle.standardError.write(Data("error: \(line)\n".utf8)) }
+  }
   for phase in [GestureEvent.Phase.begin, .end] {
     Signals.emit(
       GestureEvent(
@@ -82,4 +93,5 @@ func testSignal(keys: String?) {
         bundleIdentifier: Bundle.main.bundleIdentifier,
         windowID: 0, windowTitle: "Poltergeist test signal"))
   }
+  if failed.load(ordering: .relaxed) { exit(1) }
 }

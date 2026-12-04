@@ -55,6 +55,11 @@ public struct GestureEngine: Sendable {
   /// The gesture in progress.
   public var active: WindowGesture? { tracker.active }
 
+  /// The number of the last gesture begun: every `.begin` effect counts one
+  /// up, so the `.begin` among the effects of one `handle` is run `run`. Two
+  /// runs of the same gesture differ in it, where the gestures do not.
+  public private(set) var run = 0
+
   /// The gesture the keys select: the one that runs once the pointer moves
   /// or, failing that, the one a press would start.
   public private(set) var selected: WindowGesture?
@@ -153,9 +158,12 @@ public struct GestureEngine: Sendable {
   /// window.
   ///
   /// The window driver answers from its own queue, so by the time it does
-  /// another gesture may be running; that one is left alone.
-  public mutating func foundNoWindow(for gesture: WindowGesture) -> [Effect] {
-    guard tracker.active == gesture else { return [] }
+  /// another gesture may be running — another run of the same gesture among
+  /// them; that one is left alone.
+  ///
+  /// - Parameter run: the `run` the gesture began as.
+  public mutating func foundNoWindow(run: Int) -> [Effect] {
+    guard run == self.run, tracker.active != nil else { return [] }
     var effects: [Effect] = []
     endVirtualPress(&effects)
     return effects
@@ -168,13 +176,18 @@ public struct GestureEngine: Sendable {
     endVirtualPress(&effects)
     if tracker.active != nil { effects.append(.end) }
     if isShieldUp { effects.append(.lowerShield) }
+    // The count goes on: a driver's late answer about a run before the stop
+    // must not match a run after it.
+    let run = run
     self = GestureEngine()
+    self.run = run
     return effects
   }
 
   private mutating func begin(
     _ gesture: WindowGesture, onSameWindow: Bool, _ effects: inout [Effect]
   ) {
+    run += 1
     if gesture.press == .virtual {
       raiseShield(&effects)
       press.wantVirtual()

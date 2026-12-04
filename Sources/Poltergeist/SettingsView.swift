@@ -242,7 +242,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
           if settings.invalidGestureCount > 0 {
             Text(
-              "\(settings.invalidGestureCount) gesture(s) in preferences are invalid and were ignored."
+              "\(settings.invalidGestureCount) gesture(s) in preferences are invalid. They are ignored, and kept in preferences for you to correct."
             )
             .foregroundStyle(.red)
           }

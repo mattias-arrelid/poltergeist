@@ -11,7 +11,7 @@ import os
 /// and is switched on in the inspector, or with `POLTERGEIST_DEBUG=2`.
 enum Trace {
   private static let debugLevel = ProcessInfo.processInfo.environment["POLTERGEIST_DEBUG"]
-  private static let toStandardError = debugLevel != nil
+  static let toStandardError = debugLevel != nil
   static let isDetailed = Atomic<Bool>(debugLevel == "2")
   private static let sink = Mutex<(@Sendable (String) -> Void)?>(nil)
 
