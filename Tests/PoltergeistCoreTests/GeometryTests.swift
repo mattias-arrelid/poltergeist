@@ -216,4 +216,11 @@ import Testing
       ResizeGeometry.anchor(of: start, corner: .topLeft, mode: .symmetric)
         == CGPoint(x: 300, y: 350))
   }
+
+  @Test func aSizeWithinHalfAPointWasTaken() {
+    let asked = CGSize(width: 800, height: 600)
+    #expect(ResizeGeometry.took(CGSize(width: 800.4, height: 599.6), asked: asked))
+    #expect(!ResizeGeometry.took(CGSize(width: 801, height: 600), asked: asked))
+    #expect(!ResizeGeometry.took(CGSize(width: 800, height: 590), asked: asked))
+  }
 }

@@ -30,6 +30,16 @@ struct AXWindow {
   /// How long a single Accessibility call may block on an unresponsive application.
   static let messagingTimeout: Float = 0.5
 
+  /// How long `focus()` waits for the application to become active, and how
+  /// often it looks in the meantime.
+  private static let activationWait: TimeInterval = 0.25
+  private static let activationPoll: TimeInterval = 0.01
+
+  /// How far, in points, a window's position may be from the window list's
+  /// and still be the same window, when there is no window id to match by.
+  /// The two round differently.
+  private static let samePlaceTolerance: CGFloat = 1
+
   // MARK: Attributes
 
   var processID: pid_t {
@@ -95,9 +105,9 @@ struct AXWindow {
 
     // Tools watching for a drag check which window is focused at the first
     // movement; give the switch a moment to land before we move anything.
-    let deadline = Date().addingTimeInterval(0.25)
+    let deadline = Date().addingTimeInterval(Self.activationWait)
     while running?.isActive != true, Date() < deadline {
-      Thread.sleep(forTimeInterval: 0.01)
+      Thread.sleep(forTimeInterval: Self.activationPoll)
     }
     return running?.isActive == true
   }
@@ -284,8 +294,8 @@ struct AXWindow {
     return .success(
       candidates.first { window in
         guard window.windowID == nil, let frame = window.frame else { return false }
-        return abs(frame.minX - target.bounds.minX) <= 1
-          && abs(frame.minY - target.bounds.minY) <= 1
+        return abs(frame.minX - target.bounds.minX) <= Self.samePlaceTolerance
+          && abs(frame.minY - target.bounds.minY) <= Self.samePlaceTolerance
       })
   }
 

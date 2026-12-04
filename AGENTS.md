@@ -307,8 +307,8 @@ import` in the one file that needs it.
 - While the shield is up a 60 Hz `tick()` also drives the gesture, because
   which mouse events an inactive app's window receives is not dependable. It
   acts on the keys of the last event; when the system has reported no keys
-  at all for 1 s it stands down, so a stuck shield cannot leave the screen
-  unclickable.
+  at all for 1 s it stands down (`StandDown`, in Core), so a stuck shield
+  cannot leave the screen unclickable.
 - Bringing a window to the front takes AXMain, AXRaise, the app's
   `AXFrontmost` and `NSRunningApplication.activate()`, then a wait of up to
   250 ms. `activate()` alone is declined when called from a background agent.
