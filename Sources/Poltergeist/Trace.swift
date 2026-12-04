@@ -13,7 +13,14 @@ enum Trace {
   private static let debugLevel = ProcessInfo.processInfo.environment["POLTERGEIST_DEBUG"]
   static let toStandardError = debugLevel != nil
   static let isDetailed = Atomic<Bool>(debugLevel == "2")
-  private static let sink = Mutex<(@Sendable (String) -> Void)?>(nil)
+
+  /// Where lines go in the app: the inspector. Errors always; the other
+  /// lines only while `isWanted`.
+  private static let sink = Mutex<(@Sendable (_ text: String, _ isError: Bool) -> Void)?>(nil)
+
+  /// Whether the sink wants every line, not only errors: while the inspector
+  /// is open. A message is evaluated only while its line goes somewhere.
+  static let isWanted = Atomic<Bool>(false)
 
   /// Whether the log also goes to the macOS unified log (Console,
   /// `log stream`). Never by default, and never remembered from one launch
@@ -23,43 +30,36 @@ enum Trace {
   static let isSystemLogged = Atomic<Bool>(false)
   private static let logger = Logger(subsystem: "com.arrelid.poltergeist", category: "trace")
 
-  private static let errorSink = Mutex<(@Sendable (String) -> Void)?>(nil)
-
-  static func setSink(_ newSink: (@Sendable (String) -> Void)?) {
+  /// Set once, for as long as the app runs: an error is kept for the
+  /// inspector while it is closed.
+  static func setSink(_ newSink: @escaping @Sendable (_ text: String, _ isError: Bool) -> Void) {
     sink.withLock { $0 = newSink }
   }
 
-  /// Where errors go. Unlike the other sink this one stays for as long as
-  /// the app runs: an error is kept for the inspector while it is closed.
-  static func setErrorSink(_ newSink: (@Sendable (String) -> Void)?) {
-    errorSink.withLock { $0 = newSink }
-  }
-
   fileprivate static func emitError(_ text: String) {
-    if toStandardError {
-      FileHandle.standardError.write(Data("poltergeist: \(text)\n".utf8))
-    }
-    if isSystemLogged.load(ordering: .relaxed) {
-      logger.error("\(text, privacy: .public)")
-    }
-    errorSink.withLock { $0 }?(text)
+    write(text, level: .error)
+    sink.withLock { $0 }?(text, true)
   }
 
   fileprivate static func emit(detail: Bool, _ message: () -> String) {
     if detail, !isDetailed.load(ordering: .relaxed) { return }
-    let sink = sink.withLock { $0 }
-    let toSystemLog = isSystemLogged.load(ordering: .relaxed)
-    guard toStandardError || sink != nil || toSystemLog else { return }
+    let toSink = isWanted.load(ordering: .relaxed)
+    guard toStandardError || toSink || isSystemLogged.load(ordering: .relaxed) else { return }
     let text = message()
-    if toSystemLog {
+    write(text, level: detail ? .debug : .info)
+    if toSink { sink.withLock { $0 }?(text, false) }
+  }
+
+  /// To stderr and the system log, where they are on.
+  private static func write(_ text: String, level: OSLogType) {
+    if isSystemLogged.load(ordering: .relaxed) {
       // Public, or the system log would show "<private>" in place of every
       // line; that it is not private is why this is opt-in.
-      logger.log(level: detail ? .debug : .info, "\(text, privacy: .public)")
+      logger.log(level: level, "\(text, privacy: .public)")
     }
     if toStandardError {
       FileHandle.standardError.write(Data("poltergeist: \(text)\n".utf8))
     }
-    sink?(text)
   }
 }
 

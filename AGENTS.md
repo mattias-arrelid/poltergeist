@@ -237,8 +237,9 @@ import` in the one file that needs it.
   No `main.sync` from the driver's queue: the main thread waits on that queue
   in `endAndWait`.
 - Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
-  inspector has one view per section, a 20 Hz pointer readout, and is not fed
-  while the run loop is tracking a menu.
+  inspector has one view per section, a 20 Hz pointer readout, takes its log
+  lines in batches (every 50 ms at most), and is not fed while the run loop is
+  tracking a menu.
 - The pointer is not tracked while the menu bar icon's menu is open:
   `GestureController.setSuspended` removes the event monitors when the menu
   opens and puts them back when it has closed. A global mouse-moved monitor

@@ -52,6 +52,12 @@ final class InspectorState {
   @ObservationIgnored private var lastPointerUpdate = Date.distantPast
 
   private static let maximumLogLines = 2000
+  /// How far past `maximumLogLines` the log may grow before it is cut back:
+  /// cutting at every line moved the whole array each time.
+  private static let logSlack = 200
+  /// How long lines from the log wait to be shown together: with **Detailed**
+  /// on they come at pointer rate, and the list is updated once per batch.
+  private static let logFlushInterval: Duration = .milliseconds(50)
 
   /// How often the pointer readout is refreshed. Mouse events come far faster
   /// than anyone can read coordinates, and each refresh is work on the main
@@ -61,10 +67,17 @@ final class InspectorState {
   /// How often the window under the pointer is looked up.
   private static let probeInterval: TimeInterval = 0.1
 
-  /// Starts keeping errors, from now until the app quits.
+  /// Starts keeping errors, from now until the app quits; and every line
+  /// while the window is open.
   func collectErrors() {
-    Trace.setErrorSink { [weak self] text in
-      Task { @MainActor in self?.append(text, isError: true) }
+    let incoming = IncomingLines()
+    Trace.setSink { [weak self] text, isError in
+      // The first line of a batch schedules the flush; the others join it.
+      guard incoming.add(text, isError: isError) else { return }
+      Task { @MainActor in
+        try? await Task.sleep(for: Self.logFlushInterval)
+        self?.append(incoming.takeAll())
+      }
     }
   }
 
@@ -84,11 +97,9 @@ final class InspectorState {
     isVisible = visible
     if visible {
       unseenErrors = 0
-      Trace.setSink { [weak self] text in
-        Task { @MainActor in self?.append(text) }
-      }
+      Trace.isWanted.store(true, ordering: .relaxed)
     } else {
-      Trace.setSink(nil)
+      Trace.isWanted.store(false, ordering: .relaxed)
       session = nil
       isProbing = false
     }
@@ -155,11 +166,49 @@ final class InspectorState {
   }
 
   func append(_ text: String, isError: Bool = false) {
-    log.append(LogLine(id: nextLineID, time: Date(), text: text, isError: isError))
-    nextLineID += 1
-    if isError, !isVisible { unseenErrors += 1 }
-    if log.count > Self.maximumLogLines {
+    append([IncomingLines.Line(time: Date(), text: text, isError: isError)])
+  }
+
+  /// Adds lines to the log in one change, so the list is updated once.
+  func append(_ lines: [IncomingLines.Line]) {
+    guard !lines.isEmpty else { return }
+    var log = log
+    for line in lines {
+      log.append(LogLine(id: nextLineID, time: line.time, text: line.text, isError: line.isError))
+      nextLineID += 1
+      if line.isError, !isVisible { unseenErrors += 1 }
+    }
+    if log.count > Self.maximumLogLines + Self.logSlack {
       log.removeFirst(log.count - Self.maximumLogLines)
+    }
+    self.log = log
+  }
+}
+
+/// Log lines from any thread, waiting to be added to the inspector's log
+/// on the main actor.
+final class IncomingLines: Sendable {
+  struct Line: Sendable {
+    let time: Date
+    let text: String
+    let isError: Bool
+  }
+
+  private let lines = Mutex<[Line]>([])
+
+  /// - Returns: whether it is the first line waiting, which has to see to
+  ///   the flush.
+  func add(_ text: String, isError: Bool) -> Bool {
+    lines.withLock { lines in
+      lines.append(Line(time: Date(), text: text, isError: isError))
+      return lines.count == 1
+    }
+  }
+
+  func takeAll() -> [Line] {
+    lines.withLock { lines in
+      defer { lines = [] }
+      return lines
     }
   }
 }
@@ -318,12 +367,14 @@ private struct GestureFacts: View {
 }
 
 private struct LogPanel: View {
-  let state: InspectorState
+  @Bindable var state: InspectorState
 
   var body: some View {
+    // Filtered once per update, not once for the list and once for the scroll.
+    let shown = state.shownLog
     GroupBox {
       ScrollViewReader { proxy in
-        List(state.shownLog) { line in
+        List(shown) { line in
           HStack(alignment: .firstTextBaseline) {
             Text(
               line.time,
@@ -338,29 +389,21 @@ private struct LogPanel: View {
         }
         // The one flexible part of the window: it takes whatever height is left.
         .frame(minHeight: 100, idealHeight: 160, maxHeight: .infinity)
-        .onChange(of: state.shownLog.last?.id) { _, last in
+        .onChange(of: shown.last?.id) { _, last in
           if let last { proxy.scrollTo(last, anchor: .bottom) }
         }
       }
     } label: {
       LabeledContent("Log") {
         HStack {
-          Toggle(
-            "Detailed", isOn: Binding(get: { state.isDetailed }, set: { state.isDetailed = $0 })
-          )
-          .help("Also log every input and state change behind a gesture")
-          Toggle(
-            "Errors only",
-            isOn: Binding(get: { state.showsOnlyErrors }, set: { state.showsOnlyErrors = $0 })
-          )
-          .help("Show only what went wrong, such as commands that failed")
-          Toggle(
-            "System log",
-            isOn: Binding(get: { state.isSystemLogged }, set: { state.isSystemLogged = $0 })
-          )
-          .help(
-            "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
-              + "It contains window titles and your commands.")
+          Toggle("Detailed", isOn: $state.isDetailed)
+            .help("Also log every input and state change behind a gesture")
+          Toggle("Errors only", isOn: $state.showsOnlyErrors)
+            .help("Show only what went wrong, such as commands that failed")
+          Toggle("System log", isOn: $state.isSystemLogged)
+            .help(
+              "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
+                + "It contains window titles and your commands.")
           Button("Copy") { Pasteboard.copy(state.logText) }
             .help("Copy the whole log")
           Button("Clear") { state.clearShownLog() }
