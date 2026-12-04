@@ -6,6 +6,7 @@ import CoreGraphics
 import Darwin
 import Foundation
 import PoltergeistCore
+import Synchronization
 import notify
 
 /// The permission Poltergeist needs to move and resize other apps' windows:
@@ -26,6 +27,23 @@ enum Permission {
   static var isGranted: Bool {
     tccAllows(accessibilityService) ?? AXIsProcessTrusted()
   }
+
+  /// `isGranted` as last read, for any thread: whether other applications
+  /// may be asked anything at all (`AXWindow.find`). Kept by `SystemStatus`,
+  /// which reads it again whenever tccd says a permission changed, and read
+  /// afresh at every gesture's begin (`WindowDriver`), so that a missed
+  /// announcement costs at most the inspector's view of one window.
+  ///
+  /// No application is asked while tccd says no, because an application
+  /// asked then goes on refusing: granted while Poltergeist ran, every
+  /// gesture on a window it had already tried was refused until Poltergeist
+  /// restarted, while tccd and `AXIsProcessTrusted()` said yes. Posting
+  /// `com.apple.accessibility.api` again after tccd's write, which clears
+  /// what HIServices remembers about callers, did not help (measured on macOS
+  /// 27.2.1). Asked only after the grant, they answer (as Rectangle and
+  /// AeroSpace, which wait for the grant, find). The other way round, after a
+  /// revoke some applications went on answering; Poltergeist now stops asking.
+  static let lastKnownGranted = Atomic<Bool>(isGranted)
 
   /// Whether macOS lets Poltergeist post events, as the virtual press does.
   /// A TCC service of its own (PostEvent), listed with the permission in

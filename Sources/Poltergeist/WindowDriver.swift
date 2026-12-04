@@ -237,9 +237,15 @@ final class WindowDriver: Sendable {
       window = own
       info = own.info
     } else {
-      // No asking first whether we may (`AXIsProcessTrusted`): from macOS
-      // 27.3 the permission can cover some applications and not others, and
-      // only the answer to the call itself tells which.
+      // tccd is asked afresh (about 5 ms) rather than trusted from the last
+      // change it announced: had that announcement been missed, a grant
+      // would leave every gesture refused, and a revoke would have
+      // applications asked while Poltergeist may not ask them, which they
+      // then hold against it (`Permission.lastKnownGranted`).
+      Permission.lastKnownGranted.store(Permission.isGranted, ordering: .relaxed)
+      // Beyond that, no asking whether we may (`AXIsProcessTrusted`): from
+      // macOS 27.3 the permission can cover some applications and not
+      // others, and only the answer to the call itself tells which.
       switch AXWindow.find(at: pointer) {
       case .window(let found, let lookup):
         switch found.describe(lookup: lookup) {
