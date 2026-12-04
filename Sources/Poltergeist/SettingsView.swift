@@ -128,8 +128,7 @@ struct SettingsView: View {
     HStack {
       Spacer()
       Button {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("Poltergeist \(BuildInfo.summary)", forType: .string)
+        Pasteboard.copy("Poltergeist \(BuildInfo.summary)")
         state.didCopyVersion = true
         Task {
           try? await Task.sleep(for: .seconds(1.5))

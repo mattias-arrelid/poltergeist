@@ -18,6 +18,9 @@ struct WindowInfo: Equatable, Sendable {
   var canResize: Bool
   var isFullScreen: Bool
   var lookup: AXWindow.Lookup
+
+  /// The application, by name for the log.
+  var applicationLabel: String { applicationName ?? "pid \(processID)" }
 }
 
 /// Thin, synchronous wrapper around the Accessibility C API for one window.
