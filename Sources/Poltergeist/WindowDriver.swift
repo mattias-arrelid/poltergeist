@@ -97,6 +97,9 @@ final class WindowDriver: Sendable {
 
   private let queue = DispatchQueue(
     label: "com.arrelid.poltergeist.accessibility", qos: .userInteractive)
+  /// For the inspector's probes; see `probe(at:)`.
+  private let probeQueue = DispatchQueue(
+    label: "com.arrelid.poltergeist.accessibility.probe", qos: .utility)
   private let pending = Mutex(Pending())
   /// Only touched on `queue`.
   private let session = Mutex<Session?>(nil)
@@ -172,15 +175,39 @@ final class WindowDriver: Sendable {
   }
 
   /// Reports the window under `pointer` without touching it, for the inspector.
+  ///
+  /// On a queue of its own: a probe only reads, and one waiting out the
+  /// timeout of an application that does not answer must not hold up a
+  /// gesture's begin (on the gestures' queue, a begin waited behind it, and
+  /// its lookup could run after the gesture was over). After an application
+  /// did not answer one, probes rest for `probeRestAfterNoAnswer`, so that a
+  /// hung application is not asked ten times a second.
   func probe(at pointer: CGPoint) {
-    queue.async {
+    probeQueue.async {
+      if let until = self.probesRestUntil.withLock({ $0 }), until > .now() {
+        return self.observer(.probed(nil))
+      }
+      var noAnswer = false
       switch AXWindow.find(at: pointer) {
       case .window(let window, let lookup):
-        self.observer(.probed(try? window.describe(lookup: lookup).get()))
-      case .own, .notPermitted, .none: self.observer(.probed(nil))
+        let described = window.describe(lookup: lookup)
+        if case .failure(.noAnswer) = described { noAnswer = true }
+        self.observer(.probed(try? described.get()))
+      case .noAnswer:
+        noAnswer = true
+        self.observer(.probed(nil))
+      case .own, .notPermitted, .none:
+        self.observer(.probed(nil))
+      }
+      if noAnswer {
+        self.probesRestUntil.withLock { $0 = .now() + Self.probeRestAfterNoAnswer }
       }
     }
   }
+
+  /// Until when probes are answered without asking; see `probe(at:)`.
+  private let probesRestUntil = Mutex<DispatchTime?>(nil)
+  private static let probeRestAfterNoAnswer: DispatchTimeInterval = .seconds(1)
 
   // MARK: - On the queue
 
@@ -227,6 +254,12 @@ final class WindowDriver: Sendable {
         let whose = processID.map { "the \(Self.applicationLabel($0)) window" } ?? "the window"
         log(
           "\(name): ignored, \(whose) under the pointer cannot be reached", because: .notPermitted)
+        return nil
+      case .noAnswer(let processID):
+        // Not "no window": there is one, and nothing could move it while its
+        // application does not answer.
+        let label = Self.applicationLabel(processID)
+        log("\(name): ignored, the \(label) window under the pointer", because: .noAnswer)
         return nil
       case .own:
         // Something of ours that is not a regular window: the menu bar item.
@@ -422,10 +455,18 @@ final class WindowDriver: Sendable {
   /// is an error, every time, saying where to allow Poltergeist; other
   /// failures (an app that did not answer, a window that is gone) are only
   /// logged.
+  /// A refusal the user can fix is an error; an application that did not
+  /// answer, a warning; anything else, a plain line.
   private func log(_ line: String, because failure: AccessibilityFailure) {
     let line = "\(line) because \(failure.reason)"
-    guard failure == .notPermitted else { return trace(line) }
-    traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
+    switch failure {
+    case .notPermitted:
+      traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
+    case .noAnswer:
+      traceWarning(line)
+    default:
+      trace(line)
+    }
   }
 
   /// The application's name, or its process id when it has none.

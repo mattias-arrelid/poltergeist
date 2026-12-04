@@ -6,19 +6,29 @@ import Testing
 @Suite struct InspectorStateTests {
   @Test func errorsLoggedWhileTheWindowIsClosedAreCounted() {
     let state = InspectorState()
-    state.append("a command failed", isError: true)
+    state.append("a command failed", level: .error)
     state.append("an ordinary line")
     #expect(state.unseenErrors == 1)
   }
 
+  /// A warning is for knowing, not fixing: kept and marked, but no reason
+  /// for the warning sign on the menu bar icon.
+  @Test func warningsAreKeptAndMarkedButNotCountedAsErrors() {
+    let state = InspectorState()
+    state.append("could not move the TextEdit window", level: .warning)
+    #expect(state.unseenErrors == 0)
+    #expect(state.log.map(\.level) == [.warning])
+    #expect(state.logText.hasSuffix("  WARNING  could not move the TextEdit window"))
+  }
+
   @Test func openingTheWindowMarksTheErrorsAsSeen() {
     let state = InspectorState()
-    state.append("a command failed", isError: true)
+    state.append("a command failed", level: .error)
     state.setVisible(true)
     defer { state.setVisible(false) }
     #expect(state.unseenErrors == 0)
     // Seen as it happens: nothing to warn about.
-    state.append("another one failed", isError: true)
+    state.append("another one failed", level: .error)
     #expect(state.unseenErrors == 0)
     #expect(state.log.count == 2)
   }
@@ -26,7 +36,7 @@ import Testing
   @Test func errorsOnlyShowsAndClearsJustTheErrors() {
     let state = InspectorState()
     state.append("begin move")
-    state.append("a command failed", isError: true)
+    state.append("a command failed", level: .error)
     state.showsOnlyErrors = true
     #expect(state.shownLog.map(\.text) == ["a command failed"])
     state.clearShownLog()
@@ -56,8 +66,8 @@ import Testing
   @Test func aBatchIsAddedInOrder() {
     let state = InspectorState()
     let incoming = IncomingLines()
-    #expect(incoming.add("first", isError: false))
-    #expect(!incoming.add("second", isError: true))
+    #expect(incoming.add("first", level: .info))
+    #expect(!incoming.add("second", level: .error))
     state.append(incoming.takeAll())
     #expect(state.log.map(\.text) == ["first", "second"])
     #expect(state.unseenErrors == 1)
@@ -66,7 +76,7 @@ import Testing
 
   @Test func theCopiedLogNamesTheBuildAndMarksErrors() {
     let state = InspectorState()
-    state.append("a command failed", isError: true)
+    state.append("a command failed", level: .error)
     let text = state.logText
     #expect(text.hasPrefix("Poltergeist "))
     #expect(text.contains("ERROR  a command failed"))

@@ -110,7 +110,9 @@ agent's configuration:
   icon carries the warning sign too, and the menu's first item opens
   Settings. A refusal opens no window; only at launch, without the
   permission, does the settings window come up by itself, to say what is
-  needed.
+  needed. `traceWarning()` is for what did not work and is not the user's to
+  fix (an application that did not answer): kept and shown in orange, but
+  not counted on the icon.
   A message passed to `trace()` or `traceDetail()` is evaluated only while
   the log goes somewhere, so it never does anything itself: act first, then
   trace the result. With `focus()` inside a `trace()`, windows were brought

@@ -85,14 +85,14 @@ func testSignal(keys: String?) {
   // in the order they happened.
   setvbuf(stdout, nil, _IOLBF, 0)
   Trace.isWanted.store(true, ordering: .relaxed)
-  Trace.setSink { line, isError in
-    if isError { failed.store(true, ordering: .relaxed) }
+  Trace.setSink { line, level in
+    if level == .error { failed.store(true, ordering: .relaxed) }
     // With POLTERGEIST_DEBUG the line is on stderr already.
     guard !Trace.toStandardError else { return }
-    if isError {
-      FileHandle.standardError.write(Data("error: \(line)\n".utf8))
-    } else {
-      print(line)
+    switch level {
+    case .info: print(line)
+    case .warning: FileHandle.standardError.write(Data("warning: \(line)\n".utf8))
+    case .error: FileHandle.standardError.write(Data("error: \(line)\n".utf8))
     }
   }
   for phase in [GestureEvent.Phase.begin, .end] {

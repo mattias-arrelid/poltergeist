@@ -9,14 +9,27 @@ import os
 /// There are two levels. The normal one says what happened. The detailed one
 /// adds how the app came to its decisions — every input and state change —
 /// and is switched on in the inspector, or with `POLTERGEIST_DEBUG=2`.
+/// How much a log line matters.
+enum LogLevel: Sendable {
+  /// What happened.
+  case info
+  /// Something that did not work, which the user cannot fix in Poltergeist:
+  /// an application that did not answer. Shown in orange.
+  case warning
+  /// Something the user set up that went wrong: a command that failed, a
+  /// gesture refused for want of the permission. Shown in red, and counted
+  /// until the inspector is opened.
+  case error
+}
+
 enum Trace {
   private static let debugLevel = ProcessInfo.processInfo.environment["POLTERGEIST_DEBUG"]
   static let toStandardError = debugLevel != nil
   static let isDetailed = Atomic<Bool>(debugLevel == "2")
 
-  /// Where lines go in the app: the inspector. Errors always; the other
-  /// lines only while `isWanted`.
-  private static let sink = Mutex<(@Sendable (_ text: String, _ isError: Bool) -> Void)?>(nil)
+  /// Where lines go in the app: the inspector. Warnings and errors always;
+  /// the other lines only while `isWanted`.
+  private static let sink = Mutex<(@Sendable (_ text: String, _ level: LogLevel) -> Void)?>(nil)
 
   /// Whether the sink wants every line, not only errors: while the inspector
   /// is open. A message is evaluated only while its line goes somewhere.
@@ -30,15 +43,17 @@ enum Trace {
   static let isSystemLogged = Atomic<Bool>(false)
   private static let logger = Logger(subsystem: "com.arrelid.poltergeist", category: "trace")
 
-  /// Set once, for as long as the app runs: an error is kept for the
-  /// inspector while it is closed.
-  static func setSink(_ newSink: @escaping @Sendable (_ text: String, _ isError: Bool) -> Void) {
+  /// Set once, for as long as the app runs: warnings and errors are kept for
+  /// the inspector while it is closed.
+  static func setSink(_ newSink: @escaping @Sendable (_ text: String, _ level: LogLevel) -> Void) {
     sink.withLock { $0 = newSink }
   }
 
-  fileprivate static func emitError(_ text: String) {
-    write(text, level: .error)
-    sink.withLock { $0 }?(text, true)
+  /// A warning or an error: always to the sink, whether or not it wants
+  /// every line.
+  fileprivate static func emitAlways(_ text: String, level: LogLevel) {
+    write(text, level: level == .error ? .error : .default)
+    sink.withLock { $0 }?(text, level)
   }
 
   fileprivate static func emit(detail: Bool, _ message: () -> String) {
@@ -47,7 +62,7 @@ enum Trace {
     guard toStandardError || toSink || isSystemLogged.load(ordering: .relaxed) else { return }
     let text = message()
     write(text, level: detail ? .debug : .info)
-    if toSink { sink.withLock { $0 }?(text, false) }
+    if toSink { sink.withLock { $0 }?(text, .info) }
   }
 
   /// To stderr and the system log, where they are on.
@@ -79,5 +94,13 @@ func traceDetail(_ message: @autoclosure () -> String) {
 /// permission. Logged whether or not the inspector is open, and
 /// marked as an error there.
 func traceError(_ message: String) {
-  Trace.emitError(message)
+  Trace.emitAlways(message, level: .error)
+}
+
+/// Something did not work that the user cannot fix in Poltergeist, but will
+/// want to know about: an application that did not answer. Logged whether
+/// or not the inspector is open, and marked there, but not counted as an
+/// error on the menu bar icon.
+func traceWarning(_ message: String) {
+  Trace.emitAlways(message, level: .warning)
 }
