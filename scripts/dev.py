@@ -175,8 +175,13 @@ def swift_flags() -> list[str]:
     return flags
 
 
-def swift(*arguments: str) -> None:
-    command = ["swift", arguments[0], *swift_flags(), *arguments[1:]]
+def swift_command(subcommand: str, *arguments: str) -> list[str]:
+    """`swift <subcommand>` with the flags every build of ours needs."""
+    return ["swift", subcommand, *swift_flags(), *arguments]
+
+
+def swift(subcommand: str, *arguments: str) -> None:
+    command = swift_command(subcommand, *arguments)
     print(f"$ {' '.join(command)}", flush=True)
     # Relay the output as it comes, minus the one notice we bring on ourselves
     # by choosing the native build system.
@@ -196,7 +201,8 @@ def swift(*arguments: str) -> None:
         raise subprocess.CalledProcessError(code, command)
 
 
-def test(_: argparse.Namespace) -> None:
+def test_flags() -> list[str]:
+    """What `swift test` needs on top of the build flags to find Swift Testing."""
     extra: list[str] = []
     if uses_command_line_tools() and TESTING_PLUGINS.is_dir():
         extra += ["-Xswiftc", "-plugin-path", "-Xswiftc", str(TESTING_PLUGINS)]
@@ -205,7 +211,11 @@ def test(_: argparse.Namespace) -> None:
         extra += ["-Xlinker", "-F", "-Xlinker", str(DEVELOPER_FRAMEWORKS)]
         extra += ["-Xlinker", "-rpath", "-Xlinker", str(DEVELOPER_FRAMEWORKS)]
         extra += ["-Xlinker", "-rpath", "-Xlinker", str(DEVELOPER_LIBRARIES)]
-    swift("test", *extra)
+    return extra
+
+
+def test(_: argparse.Namespace) -> None:
+    swift("test", *test_flags())
 
 
 def format_sources(_: argparse.Namespace) -> None:
@@ -345,10 +355,14 @@ def git_commit() -> str:
 
 
 def bundle(arguments: argparse.Namespace) -> None:
-    configuration = "debug" if arguments.debug else "release"
+    build_bundle(ad_hoc=arguments.ad_hoc, debug=arguments.debug)
+
+
+def build_bundle(*, ad_hoc: bool, debug: bool) -> None:
+    configuration = "debug" if debug else "release"
     swift("build", "-c", configuration, "--product", APP_NAME)
     binary_directory = subprocess.run(
-        ["swift", "build", *swift_flags(), "-c", configuration, "--show-bin-path"],
+        swift_command("build", "-c", configuration, "--show-bin-path"),
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.strip().splitlines()[-1]  # fmt: skip
     binary = Path(binary_directory) / APP_NAME
@@ -367,7 +381,7 @@ def bundle(arguments: argparse.Namespace) -> None:
     resources.mkdir()
     shutil.copy2(ICON, resources / ICON.name)
 
-    sign(BUNDLE, ad_hoc=arguments.ad_hoc, debuggable=arguments.debug)
+    sign(BUNDLE, ad_hoc=ad_hoc, debuggable=debug)
     print(f"Built {BUNDLE} ({configuration})")
 
 
@@ -405,7 +419,7 @@ def sign(bundle_path: Path, *, ad_hoc: bool, debuggable: bool) -> None:
 
 
 def install(arguments: argparse.Namespace) -> None:
-    bundle(arguments)
+    build_bundle(ad_hoc=arguments.ad_hoc, debug=arguments.debug)
     destination = Path(arguments.destination) / BUNDLE.name
     # Only now that the build succeeded: quit a running copy, because
     # replacing a running app's binary is unreliable. pkill exits 0 if it
@@ -449,9 +463,10 @@ def render(arguments: argparse.Namespace) -> None:
     """Draw the settings and inspector windows into PNG files.
 
     For checking layout changes without a screen. Uses the preferences of the
-    account it runs under.
+    account it runs under. A debug build: it compiles faster, and lays out
+    the same.
     """
-    bundle(arguments)
+    build_bundle(ad_hoc=False, debug=True)
     directory = Path(arguments.directory).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     run(BUNDLE / "Contents" / "MacOS" / APP_NAME, "--render-ui", directory, timeout=60)
@@ -476,32 +491,31 @@ def main() -> None:
         "render", help="draw the app's windows into PNG files"
     )
     sub_parser.add_argument("directory", help="where to write the PNG files")
-    sub_parser.set_defaults(function=render, ad_hoc=False, debug=False)
+    sub_parser.set_defaults(function=render)
     commands.add_parser(
         "setup-signing", help="create the local code signing identity"
     ).set_defaults(function=setup_signing)
-    for name, function, text in (
-        ("bundle", bundle, "build and sign build/Poltergeist.app"),
-        ("install", install, "bundle, then copy the app into place"),
-    ):
-        sub = commands.add_parser(name, help=text)
-        sub.add_argument(
-            "--ad-hoc",
-            action="store_true",
-            help="sign ad hoc instead of with the local identity",
-        )
-        sub.add_argument(
-            "--debug",
-            action="store_true",
-            help="debug build that a debugger may attach to (Xcode, lldb, Instruments)",
-        )
-        sub.set_defaults(function=function)
-        if name == "install":
-            sub.add_argument(
-                "--destination",
-                default="/Applications",
-                help="directory to install into",
-            )
+    building = argparse.ArgumentParser(add_help=False)
+    building.add_argument(
+        "--ad-hoc",
+        action="store_true",
+        help="sign ad hoc instead of with the local identity",
+    )
+    building.add_argument(
+        "--debug",
+        action="store_true",
+        help="debug build that a debugger may attach to (Xcode, lldb, Instruments)",
+    )
+    commands.add_parser(
+        "bundle", parents=[building], help="build and sign build/Poltergeist.app"
+    ).set_defaults(function=bundle)
+    sub_parser = commands.add_parser(
+        "install", parents=[building], help="bundle, then copy the app into place"
+    )
+    sub_parser.add_argument(
+        "--destination", default="/Applications", help="directory to install into"
+    )
+    sub_parser.set_defaults(function=install)
 
     arguments = parser.parse_args()
     try:
