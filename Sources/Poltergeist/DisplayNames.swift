@@ -1,3 +1,4 @@
+import CoreGraphics
 import PoltergeistCore
 
 // How the settings window and the inspector word things. (Logs and command
@@ -55,20 +56,16 @@ extension Corner {
 }
 
 extension ModifierSet {
-  /// The key cap for one modifier name: "⌃" for `control`.
-  static func symbol(for name: String) -> String {
-    switch name {
-    case "control": "⌃"
-    case "option": "⌥"
-    case "command": "⌘"
-    case "shift": "⇧"
-    default: name
-    }
-  }
+  /// The key cap of each modifier. fn has none, so it is written out.
+  static let keyCaps: [ModifierSet: String] = [
+    .fn: "fn", .control: "⌃", .option: "⌥", .command: "⌘", .shift: "⇧",
+  ]
 
-  /// "fn ⌃ ⌥".
+  /// The key caps, in the order of `ordered`: "fn ⌃ ⌥".
   var symbols: String {
-    names.map(Self.symbol(for:)).joined(separator: " ")
+    Self.ordered.filter { contains($0.modifier) }
+      .map { Self.keyCaps[$0.modifier] ?? $0.name }
+      .joined(separator: " ")
   }
 }
 
@@ -79,6 +76,61 @@ extension WindowGesture {
   /// The title for VoiceOver, which reads key caps out as the shapes they
   /// are ("up arrowhead"): "Resize with fn control option".
   var spokenTitle: String { title(keys: modifiers.names.joined(separator: " ")) }
+
+  /// The settings row's second line: what the gesture does, always in full — defaults included — so every
+  /// row reads the same way.
+  var summary: String {
+    var parts: [String] = []
+    switch operation {
+    case .move:
+      parts.append("Moves the window under the pointer")
+    case .nativeMove:
+      parts.append("macOS moves the window while you drag it")
+    case .resize:
+      let corner =
+        resizeFromNearestCorner ? "the nearest corner" : "the bottom-right corner"
+      parts.append("Resizes from \(corner), \(resizeMode.phrase)")
+    }
+    // A macOS built-in move has neither option: macOS decides both.
+    if operation != .nativeMove {
+      parts.append(press.phrase)
+      parts.append(bringsToFront ? "brings to front" : "not brought to front")
+    }
+    let commands = commands.filter { !$0.command.isEmpty }.count
+    if commands > 0 { parts.append(commands == 1 ? "runs 1 command" : "runs \(commands) commands") }
+    return parts.joined(separator: " · ")
+  }
+
+  /// The explanation under an expanded gesture: the settings section's
+  /// footer.
+  var caption: String {
+    var parts: [String] = []
+    if operation == .nativeMove {
+      parts.append(
+        "macOS moves the window: hold ⌃⌘, press and hold anywhere in a window, and drag. "
+          + "Poltergeist announces the drag's begin and end like any other ")
+    }
+    if catchesPress {
+      parts.append(
+        "Press: a press is the mouse button or the trackpad held down. This is for "
+          + "interoperability with tools that only react to a window being moved or resized "
+          + "during a press, such as tiling window managers. "
+          + (press == .held
+            ? "You press and hold yourself; Poltergeist catches the press, so the app under "
+              + "the pointer never sees a click. "
+            : "You perform the gesture without pressing anything; every other app on the "
+              + "system sees a press. ")
+          + "Such tools usually also need the window to be the focused one, so “Bring the "
+          + "window to the front” is turned on with a press; turn it off if yours does not.")
+    }
+    parts.append(
+      "Commands run in order through /bin/sh and get the window as $POLTERGEIST_WINDOW_ID, "
+        + "$POLTERGEIST_PID, … "
+        + (operation == .nativeMove
+          ? "Those set to “On begin” run as the drag starts; macOS does not wait for them."
+          : "Those set to “On begin” finish before the window starts following the pointer."))
+    return parts.joined(separator: "\n\n")
+  }
 
   private func title(keys: String) -> String {
     if operation == .nativeMove { return "\(operation.displayName) with \(keys) and a press" }
@@ -107,4 +159,68 @@ extension PermissionPane {
   var dragHint: String {
     "Drag into the \(name) list in System Settings"
   }
+}
+
+// MARK: - Inspector
+
+enum InspectorText {
+  static func point(_ point: CGPoint) -> String {
+    "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
+  }
+
+  static func rect(_ rect: CGRect) -> String {
+    "\(point(rect.origin))  \(Int(rect.width.rounded()))×\(Int(rect.height.rounded()))"
+  }
+
+  /// The *State* row.
+  static func state(active: WindowGesture?, selected: WindowGesture?, hasSession: Bool) -> String {
+    guard let active else {
+      return selected == nil ? "idle" : "armed — waiting for pointer movement"
+    }
+    guard hasSession else {
+      return "\(active.operation.rawValue) requested, no usable window"
+    }
+    return switch active.operation {
+    case .move: "moving"
+    case .resize: "resizing"
+    case .nativeMove: "macOS is moving the window"
+    }
+  }
+}
+
+extension WindowInfo {
+  /// "Safari (com.apple.Safari)", or the pid where there is neither.
+  var applicationDescription: String {
+    [applicationName, bundleIdentifier.map { "(\($0))" }]
+      .compactMap { $0 }.joined(separator: " ").ifEmpty("pid \(processID)")
+  }
+
+  /// What a gesture can do with the window: the *Can* row.
+  var capabilities: String {
+    if isFullScreen { return "nothing — full screen" }
+    let abilities = [canMove ? "move" : nil, canResize ? "resize" : nil].compactMap { $0 }
+    return abilities.isEmpty ? "nothing — fixed window" : abilities.joined(separator: ", ")
+  }
+}
+
+extension SessionSnapshot {
+  /// How far the pointer has come since the gesture began.
+  var pointerDelta: String {
+    let dx = Int((pointer.x - startPointer.x).rounded())
+    let dy = Int((pointer.y - startPointer.y).rounded())
+    return "\(dx), \(dy)"
+  }
+
+  /// The frame the application took, and whether it refused the size asked
+  /// for; nil if it was not read back.
+  var actualDescription: String? {
+    guard let actualFrame else { return nil }
+    let refused = !ResizeGeometry.took(actualFrame.size, asked: targetFrame.size)
+    return InspectorText.rect(actualFrame) + (refused ? "  (size refused)" : "")
+  }
+}
+
+extension String {
+  /// The string, or `fallback` where it is empty.
+  func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
 }
