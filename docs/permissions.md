@@ -10,7 +10,7 @@ differ, `docs/macos-27.3.md` says so.
 | Source | How current | Used for |
 | --- | --- | --- |
 | tccd, `TCCAccessCheckAuditToken` (private) | Asks tccd every time, about 5 ms; exact | Whether the permission is granted (`Permission.isGranted`): the windows, and whether other applications may be asked at all |
-| tccd, `TCCAccessPreflight` (private) | Every time, about 5 ms | Whether Poltergeist is in the list in System Settings, switched on or off (`Permission.isListed`): what the permission button does |
+| tccd, `TCCAccessPreflight` (private) | About 5 ms, but keeps its first answer through the run | Whether Poltergeist is in the list in System Settings, switched on or off (`Permission.isListed`): what the permission button does |
 | `com.apple.tcc.access.changed` (Darwin notification) | Posted by tccd 5–10 ms *after* it writes a change, any app's, any service's | When to read tccd again (`SystemStatus`) |
 | `com.apple.accessibility.api` (distributed notification) | Posted by System Settings about 7 ms *before* tccd writes the change | Nothing: it comes too early |
 | `AXIsProcessTrusted()` | A cache in the process, emptied by `com.apple.accessibility.api` and filled again by the next call; never emptied by `tccutil reset` | The report only, and a fallback if tccd's functions are gone |
@@ -48,7 +48,12 @@ differ, `docs/macos-27.3.md` says so.
   those services, while posting works with the permission alone.
 - **macOS shows its dialog only while Poltergeist is not in the list.** Once
   it is, switched on or off, asking (`AXIsProcessTrustedWithOptions` with the
-  prompt option) shows nothing.
+  prompt option) shows nothing. `TCCAccessPreflight` answers 0 for an
+  entry switched on, 1 for one switched off, 2 for none, but keeps its first
+  answer through the run: started switched off and then granted, it still
+  said 1; started granted, 0. So it is taken only for whether there is an
+  entry (anything but 2), and having asked during the run counts as listed
+  too. The report gives the number.
 
 ## What Poltergeist does
 

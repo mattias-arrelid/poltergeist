@@ -22,14 +22,13 @@ import Testing
     #expect(resize.spokenTitle == "Resize with fn control option")
   }
 
-  @Test func whereTheListCannotBeReadAskingOnceLeadsToSystemSettings() {
+  @Test func afterAskingOnceThePermissionButtonLeadsToSystemSettings() {
     let state = SettingsViewState()
     #expect(state.permissionStep(isGranted: true, isListed: nil) == .openSettings)
-    #expect(state.permissionStep(isGranted: false, isListed: nil) != .openSettings)
-    state.hasRequestedAccess = true
-    #expect(state.permissionStep(isGranted: false, isListed: nil) == .openSettings)
-    // Where it can be read, the list decides.
     #expect(state.permissionStep(isGranted: false, isListed: false) != .openSettings)
+    state.hasRequestedAccess = true
+    // Whatever the list says: its answer may predate the ask.
+    #expect(state.permissionStep(isGranted: false, isListed: false) == .openSettings)
   }
 
   @Test func everyModifierHasAKeyCap() {
