@@ -6,7 +6,8 @@ import Synchronization
 protocol TargetWindow {
   /// Accessibility coordinates.
   var frame: CGRect? { get }
-  var size: CGSize? { get }
+  /// The size the window has now, as the application reports it.
+  func readSize() -> Result<CGSize, AccessibilityFailure>
   /// - Returns: why the window was not moved, where it says so.
   @discardableResult func setPosition(_ position: CGPoint) -> AccessibilityFailure?
   /// - Returns: why the window was not resized, where it says so.
@@ -79,7 +80,9 @@ final class OwnWindow: TargetWindow, Sendable {
   }
 
   var frame: CGRect? { current.withLock { $0 } }
-  var size: CGSize? { current.withLock { $0.size } }
+  func readSize() -> Result<CGSize, AccessibilityFailure> {
+    .success(current.withLock { $0.size })
+  }
 
   @discardableResult
   func setPosition(_ position: CGPoint) -> AccessibilityFailure? {

@@ -108,7 +108,7 @@ extension WindowGesture {
     if operation == .nativeMove {
       parts.append(
         "macOS moves the window: hold ⌃⌘, press and hold anywhere in a window, and drag. "
-          + "Poltergeist announces the drag's begin and end like any other ")
+          + "Poltergeist announces the drag's begin and end like any other gesture.")
     }
     if catchesPress {
       parts.append(
