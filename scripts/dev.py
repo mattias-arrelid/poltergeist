@@ -234,6 +234,57 @@ def format_sources(_: argparse.Namespace) -> None:
     run(*uvx("ruff"), "format", "scripts", cwd=ROOT)
 
 
+def lint() -> None:
+    """The checks that take seconds, not minutes: formatting and lint of
+    every source, and the project's own rules. The pre-commit hook runs
+    these; `check` runs them first."""
+    run("swift", "format", "lint", "--strict", "--recursive", *SWIFT_SOURCES, cwd=ROOT)
+    print("$ scripts/rules.py", flush=True)
+    if broken := rules.check(ROOT):
+        print("\n".join(broken), file=sys.stderr)
+        sys.exit(f"{len(broken)} of the project's rules broken (scripts/rules.py)")
+    run(*uvx("ruff"), "format", "--check", "scripts", cwd=ROOT)
+    run(*uvx("ruff"), "check", "scripts", cwd=ROOT)
+
+
+def pre_commit(_: argparse.Namespace) -> None:
+    lint()
+
+
+def commit_msg(arguments: argparse.Namespace) -> None:
+    message = Path(arguments.file).read_text(encoding="utf-8")
+    if problem := rules.commit_message_problem(message):
+        sys.exit(problem)
+
+
+def pr_title(_: argparse.Namespace) -> None:
+    """For CI: the pull request's title, from $PR_TITLE (an environment
+    variable, so that the title is never part of a shell command)."""
+    if problem := rules.commit_message_problem(os.environ.get("PR_TITLE", "")):
+        sys.exit(f"The pull request's title becomes the commit on main. {problem}")
+
+
+def use_project_hooks() -> None:
+    """Points git at .githooks, unless the clone already has hooks of its own.
+
+    Done by every dev.py command, so that nobody has to remember to.
+    """
+    if not (ROOT / ".git").exists():
+        return
+    current = subprocess.run(
+        ["git", "config", "--local", "--get", "core.hooksPath"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    ).stdout.strip()  # fmt: skip
+    if current:
+        return
+    subprocess.run(
+        ["git", "config", "--local", "core.hooksPath", ".githooks"],
+        cwd=ROOT,
+        check=True,
+    )
+    print("git now runs the project's hooks in .githooks (pre-commit, commit-msg)")
+
+
 def check(arguments: argparse.Namespace) -> None:
     """Everything a pull request should pass: formatting, lint, types, tests.
 
@@ -244,13 +295,7 @@ def check(arguments: argparse.Namespace) -> None:
     package builds in Swift 6 language mode, so data-race safety is checked
     on every build.
     """
-    run("swift", "format", "lint", "--strict", "--recursive", *SWIFT_SOURCES, cwd=ROOT)
-    print("$ scripts/rules.py", flush=True)
-    if broken := rules.check(ROOT):
-        print("\n".join(broken), file=sys.stderr)
-        sys.exit(f"{len(broken)} of the project's rules broken (scripts/rules.py)")
-    run(*uvx("ruff"), "format", "--check", "scripts", cwd=ROOT)
-    run(*uvx("ruff"), "check", "scripts", cwd=ROOT)
+    lint()
     # dev.py is a script, so ty does not look next to it for `rules` by itself.
     run(*uvx("ty"), "check", "--extra-search-path", "scripts", "scripts", cwd=ROOT)
     run(*uvx("pytest"), "--quiet", "scripts", cwd=ROOT)
@@ -534,8 +579,20 @@ def main() -> None:
         "--destination", default="/Applications", help="directory to install into"
     )
     sub_parser.set_defaults(function=install)
+    commands.add_parser(
+        "pre-commit", help="the pre-commit hook: formatting, lint and rules"
+    ).set_defaults(function=pre_commit)
+    sub_parser = commands.add_parser(
+        "commit-msg", help="the commit-msg hook: a Conventional Commit"
+    )
+    sub_parser.add_argument("file", help="the file git wrote the message to")
+    sub_parser.set_defaults(function=commit_msg)
+    commands.add_parser(
+        "pr-title", help="for CI: $PR_TITLE is a Conventional Commit"
+    ).set_defaults(function=pr_title)
 
     arguments = parser.parse_args()
+    use_project_hooks()
     try:
         arguments.function(arguments)
     except subprocess.CalledProcessError as error:
