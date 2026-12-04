@@ -215,7 +215,7 @@ struct AXWindow {
   static func find(at point: CGPoint) -> Hit {
     let ownProcessID = getpid()
     let shield = ClickShield.windowIDs.withLock { $0 }
-    let listed = onScreenWindows(allLayers: true)
+    let listed = onScreenWindows()
     if WindowList.ownWindow(at: point, in: listed, ownProcessID: ownProcessID, ignoring: shield)
       != nil
     {
@@ -315,10 +315,10 @@ struct AXWindow {
       })
   }
 
-  /// On-screen windows, front to back: normal (layer 0) ones only, or all
-  /// layers. Bounds are in Accessibility coordinates. Needs no Screen
-  /// Recording permission, since we never read window names or contents.
-  static func onScreenWindows(allLayers: Bool = false) -> [ListedWindow] {
+  /// On-screen windows on every layer, front to back. Bounds are in
+  /// Accessibility coordinates. Needs no Screen Recording permission, since
+  /// we never read window names or contents.
+  static func onScreenWindows() -> [ListedWindow] {
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
       return []
@@ -326,7 +326,6 @@ struct AXWindow {
     return list.compactMap { entry in
       guard
         let layer = entry[kCGWindowLayer as String] as? Int,
-        allLayers || layer == 0,
         let id = entry[kCGWindowNumber as String] as? CGWindowID,
         let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
         let boundsDictionary = entry[kCGWindowBounds as String] as? NSDictionary,

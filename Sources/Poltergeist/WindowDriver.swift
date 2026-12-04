@@ -44,7 +44,9 @@ final class WindowDriver: Sendable {
     let gesture: WindowGesture
     let startFrame: CGRect
     let startPointer: CGPoint
-    let corner: Corner
+    /// What each update asks of the window; nil for a native move, which
+    /// only watches.
+    let plan: FramePlan?
     var lastApplied: CGRect
     /// Whether a refused move or resize has been logged: once per gesture,
     /// not at pointer rate.
@@ -57,7 +59,8 @@ final class WindowDriver: Sendable {
 
     func snapshot(pointer: CGPoint, actual: CGRect?) -> SessionSnapshot {
       SessionSnapshot(
-        gesture: gesture, window: info, corner: gesture.operation == .resize ? corner : nil,
+        gesture: gesture, window: info,
+        corner: gesture.operation == .resize ? plan?.corner : nil,
         startFrame: startFrame, startPointer: startPointer, pointer: pointer,
         targetFrame: lastApplied, actualFrame: actual)
     }
@@ -117,8 +120,7 @@ final class WindowDriver: Sendable {
   ///     pointer now. Mid-resize the pointer can be well outside the window.
   ///   - run: handed back with `.noWindow`.
   func begin(
-    _ gesture: WindowGesture, run: Int, at pointer: CGPoint, own: OwnWindow? = nil,
-    onSameWindow: Bool = false
+    _ gesture: WindowGesture, run: Int, at pointer: CGPoint, own: OwnWindow?, onSameWindow: Bool
   ) {
     let generation = pending.withLock { $0.nextGeneration() }
     queue.async {
@@ -233,24 +235,21 @@ final class WindowDriver: Sendable {
       }
     }
     let label = info.applicationLabel
-    guard !info.isFullScreen else {
-      trace("\(name): ignored, \(label) window is full screen")
+    if let obstacle = gesture.obstacle(
+      isFullScreen: info.isFullScreen, canMove: info.canMove, canResize: info.canResize,
+      systemDragIsOn: SystemDragGesture.state.isOn)
+    {
+      let reason =
+        switch obstacle {
+        case .fullScreen: "the \(label) window is full screen"
+        case .cannotMove: "the \(label) window cannot be moved"
+        case .cannotResize: "the \(label) window cannot be resized"
+        // Without macOS's setting the drag is an ordinary one, and announcing
+        // it would be a lie.
+        case .systemDragOff: "macOS native window dragging is turned off"
+        }
+      trace("\(name): ignored, \(reason)")
       return nil
-    }
-    switch gesture.operation {
-    case .move, .resize:
-      guard gesture.operation == .move ? info.canMove : info.canResize else {
-        let verb = gesture.operation == .move ? "moved" : "resized"
-        trace("\(name): ignored, \(label) window cannot be \(verb)")
-        return nil
-      }
-    case .nativeMove:
-      // macOS does the moving, and only where its setting is on. Without it
-      // this drag is an ordinary one, and announcing it would be a lie.
-      guard SystemDragGesture.state.isOn else {
-        trace("\(name): ignored, macOS native window dragging is turned off")
-        return nil
-      }
     }
 
     // A drag starts by clicking the window, which focuses it; tools that
@@ -290,14 +289,11 @@ final class WindowDriver: Sendable {
     // dragging and does not wait; the commands run alongside.)
     Signals.emit(event(.begin, gesture: gesture, info: info, frame: info.frame))
     let startFrame = window.frame ?? info.frame
-    let corner: Corner =
-      gesture.operation == .resize && gesture.resizeFromNearestCorner
-      ? .nearest(to: pointer, in: startFrame)
-      : .bottomRight
     return Session(
       generation: generation, window: window, info: info, gesture: gesture, startFrame: startFrame,
       startPointer: pointer,
-      corner: corner, lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
+      plan: FramePlan(gesture: gesture, startFrame: startFrame, startPointer: pointer),
+      lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
   }
 
   private func finish() {
@@ -328,8 +324,6 @@ final class WindowDriver: Sendable {
       return pending.pointer
     }
     guard let pointer, var session else { return }
-    let translation = CGVector(
-      dx: pointer.x - session.startPointer.x, dy: pointer.y - session.startPointer.y)
     let window = session.window
 
     /// Reports how a call went; false if the application did not answer, and
@@ -341,42 +335,28 @@ final class WindowDriver: Sendable {
       return false
     }
 
-    switch session.gesture.operation {
-    case .nativeMove:
-      // Watch only: macOS is moving the window. One of our own windows has to
-      // be asked where it is now (so the end signal reports the right frame);
-      // other windows only for the inspector's sake.
+    if let plan = session.plan {
+      // The calls the plan asks for, in order, until one goes unanswered.
+      guard let step = plan.step(to: pointer, after: session.lastApplied) else { return }
+      var answered = true
+      if step.setsPosition { answered = went(window.setPosition(step.target.origin)) }
+      if answered, step.setsSize { answered = went(window.setSize(step.target.size)) }
+      // The application may refuse the size (minimum size, size
+      // increments): keep the fixed point pinned regardless.
+      if answered, step.readsBackSize, let actual = window.size,
+        let origin = plan.correctedOrigin(for: actual, asked: step.target)
+      {
+        answered = went(window.setPosition(origin))
+      }
+      // Not applied if the application did not answer: tried again later.
+      if answered { session.lastApplied = step.target }
+    } else {
+      // A native move. Watch only: macOS is moving the window. One of our
+      // own windows has to be asked where it is now (so the end signal
+      // reports the right frame); other windows only for the inspector.
       (window as? OwnWindow)?.refresh()
       guard isInspecting.load(ordering: .relaxed), let frame = window.frame else { return }
       session.lastApplied = frame
-
-    case .move:
-      let target = ResizeGeometry.frame(from: session.startFrame, movedBy: translation)
-      guard target.origin != session.lastApplied.origin else { return }
-      // Not applied if the application did not answer: tried again later.
-      if went(window.setPosition(target.origin)) { session.lastApplied = target }
-
-    case .resize:
-      let mode = session.gesture.resizeMode
-      let target = ResizeGeometry.frame(
-        from: session.startFrame, dragging: session.corner, by: translation, mode: mode)
-      guard target != session.lastApplied else { return }
-      var answered: Bool
-      if session.corner == .bottomRight && mode != .symmetric {
-        // The origin is the fixed point: only the size changes.
-        answered = went(window.setSize(target.size))
-      } else {
-        answered = went(window.setPosition(target.origin)) && went(window.setSize(target.size))
-        // The application may refuse the size (minimum size, size
-        // increments). Keep the fixed point pinned regardless.
-        if answered, let actual = window.size, !ResizeGeometry.took(actual, asked: target.size) {
-          let corrected = ResizeGeometry.anchoredFrame(
-            start: session.startFrame, corner: session.corner, size: actual, mode: mode)
-          answered = went(window.setPosition(corrected.origin))
-        }
-      }
-      // Not applied if the application did not answer: tried again later.
-      if answered { session.lastApplied = target }
     }
 
     // Only `finish()` and `begin` change it, on this queue: it is still there.

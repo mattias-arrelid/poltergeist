@@ -37,7 +37,10 @@ Commits.
   (`AccessibilityFailure`). Anything that can be decided without touching a
   real window belongs here, with tests. `GestureEngine` makes every decision about
   gestures (observations in, effects out), built on `GestureTracker` (which
-  gesture, flights) and `PressState` (virtual and real press). `ShellCommand`
+  gesture, flights) and `PressState` (virtual and real press). `FramePlan`
+  decides what each update asks of the window (which corner, which calls,
+  where to pin it after a refused size), and `WindowGesture.obstacle`
+  whether a window allows the gesture at all. `ShellCommand`
   runs a gesture's commands; it is here, although it starts processes, so
   that its timeout and pipe handling are tested.
 - `Sources/Poltergeist` — the app. `GestureController` (main actor) turns
