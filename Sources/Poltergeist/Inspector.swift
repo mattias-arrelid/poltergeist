@@ -323,7 +323,6 @@ private struct GestureFacts: View {
       Fact("Got", session?.actualDescription ?? "—")
       // Always drawn — an empty window outline before the first gesture.
       GestureDiagram(session: session, isLive: state.session != nil)
-        .frame(width: 130, height: 96)
     } header: {
       Heading(state.session != nil ? "Current gesture" : "Last gesture")
     }
@@ -417,48 +416,5 @@ private struct Fact: View {
       // what one is watching.
       Text(label).foregroundStyle(.secondary)
     }
-  }
-}
-
-/// A schematic of the gesture: the window, the corner that follows the pointer
-/// (filled dot) and the point that stays put (ring). Before any gesture, just
-/// the window.
-private struct GestureDiagram: View {
-  let session: SessionSnapshot?
-  let isLive: Bool
-
-  var body: some View {
-    GeometryReader { geometry in
-      let box = CGRect(origin: .zero, size: geometry.size).insetBy(dx: 14, dy: 14)
-      let tint: Color = isLive ? .accentColor : .secondary
-      ZStack {
-        RoundedRectangle(cornerRadius: 6)
-          .strokeBorder(tint.opacity(0.7), lineWidth: 1.5)
-          .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.08)))
-          .frame(width: box.width, height: box.height)
-          .position(x: box.midX, y: box.midY)
-        if let session, let corner = session.corner {
-          let mode = session.gesture.resizeMode
-          let anchor = ResizeGeometry.anchor(of: box, corner: corner, mode: mode)
-          let dragged = CGPoint(
-            x: corner.isLeft ? box.minX : box.maxX, y: corner.isTop ? box.minY : box.maxY)
-          Path { path in
-            path.move(to: anchor)
-            path.addLine(to: dragged)
-          }
-          .stroke(tint.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-          Circle().strokeBorder(tint, lineWidth: 2).frame(width: 12, height: 12).position(anchor)
-          Circle().fill(tint).frame(width: 12, height: 12).position(dragged)
-        } else if session != nil {
-          Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-            .font(.title2)
-            .foregroundStyle(tint)
-            .position(x: box.midX, y: box.midY)
-        }
-      }
-    }
-    .help("Filled dot: follows the pointer. Ring: stays in place.")
-    // A picture of what the rows above it say in words.
-    .accessibilityHidden(true)
   }
 }
