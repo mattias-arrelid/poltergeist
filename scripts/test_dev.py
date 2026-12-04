@@ -85,3 +85,8 @@ def test_a_swift_command_carries_the_build_flags(monkeypatch) -> None:
         "--disable-sandbox",
         "--show-bin-path",
     ]
+
+
+def test_every_python_tool_is_run_at_its_pinned_version() -> None:
+    for tool, version in dev.PYTHON_TOOLS.items():
+        assert dev.uvx(tool) == ("uvx", f"{tool}@{version}")

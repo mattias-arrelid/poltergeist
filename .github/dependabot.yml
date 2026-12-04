@@ -1,6 +1,7 @@
 # The only third-party code the project pulls in is the actions in
 # .github/workflows: Package.swift has no package dependencies and
-# scripts/dev.py declares none. The actions are pinned to commit SHAs;
+# scripts/dev.py declares none. (The Python tools it runs are pinned in its
+# PYTHON_TOOLS and bumped by hand.) The actions are pinned to commit SHAs;
 # Dependabot moves the SHA and the version comment together, as one
 # grouped pull request a month. Monthly, since a pinned action keeps
 # working until GitHub retires the runtime it runs on.
