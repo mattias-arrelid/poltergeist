@@ -71,6 +71,41 @@ import Testing
     #expect(session.engine.press.virtual == .none)
   }
 
+  @Test func noWindowMeansNoVirtualPress() {
+    // From a session log: the window under the pointer could not be reached,
+    // and the press was posted anyway, a moment after the driver gave up.
+    var session = Session(gestures: [Self.move])
+    session.shieldCatches = false
+    _ = session.hold(Self.keys)
+    _ = session.feed(.pointerMoved)
+    #expect(session.engine.press.virtual == .pending)
+    #expect(session.engine.foundNoWindow(for: Self.move) == [.endVirtualPress(.neverStarted)])
+    // Movement goes on, and no longer asks for the press.
+    session.shieldCatches = true
+    #expect(session.feed(.pointerMoved) == [.update])
+    #expect(session.engine.press.virtual == .none)
+    #expect(session.hold([]) == [.end, .lowerShield])
+  }
+
+  @Test func aVirtualPressAlreadyPostedIsReleasedWhenThereIsNoWindow() {
+    var session = Session(gestures: [Self.move])
+    _ = session.hold(Self.keys)
+    _ = session.feed(.pointerMoved)
+    #expect(session.engine.press.virtual == .down)
+    #expect(session.engine.foundNoWindow(for: Self.move) == [.endVirtualPress(.release)])
+    #expect(session.hold([]) == [.end, .lowerShield])
+  }
+
+  @Test func noWindowForAnEarlierGestureLeavesTheCurrentOneAlone() {
+    // The driver answers from its own queue: by the time it says a gesture
+    // found nothing, the keys may have moved on to another.
+    var session = Session(gestures: [Self.move, Self.plainMove])
+    _ = session.hold(Self.keys)
+    _ = session.feed(.pointerMoved)
+    #expect(session.engine.foundNoWindow(for: Self.plainMove) == [])
+    #expect(session.engine.press.virtual == .down)
+  }
+
   @Test func theVirtualPressWaitsForTheShield() {
     var session = Session(gestures: [Self.move])
     session.shieldCatches = false

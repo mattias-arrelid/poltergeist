@@ -38,8 +38,24 @@ final class GestureController {
   init(settings: AppSettings, inspector: InspectorState) {
     self.settings = settings
     self.inspector = inspector
+    // The driver is made before `self` exists; the relay reaches `self` once
+    // it does.
+    let relay = DriverRelay()
     driver = WindowDriver { [weak inspector] event in
-      Task { @MainActor in inspector?.receive(event) }
+      Task { @MainActor in
+        if case .noWindow(let gesture) = event { relay.controller?.foundNoWindow(for: gesture) }
+        inspector?.receive(event)
+      }
+    }
+    relay.controller = self
+  }
+
+  /// The driver found nothing to act on for `gesture`: the engine says what
+  /// becomes of its virtual press, the only thing it answers with here.
+  private func foundNoWindow(for gesture: WindowGesture) {
+    for case .endVirtualPress(let ending) in engine.foundNoWindow(for: gesture) {
+      endVirtualPress(
+        ending, at: ScreenSpace.pointer, because: "\(gesture.label) has no window to act on")
     }
   }
 
@@ -221,19 +237,23 @@ final class GestureController {
     }
   }
 
-  private func endVirtualPress(_ ending: PressState.Ending, at pointer: CGPoint) {
+  /// - Parameter reason: why it ends now, where that is not the gesture's end.
+  private func endVirtualPress(
+    _ ending: PressState.Ending, at pointer: CGPoint, because reason: String? = nil
+  ) {
     switch ending {
     case .nothing:
       break
     case .neverStarted:
-      trace("virtual press never started: the click shield was not under the pointer")
+      trace(
+        "virtual press never started: \(reason ?? "the click shield was not under the pointer")")
     case .handedOver:
       trace("virtual press ended: the user's own press takes over")
     case .release:
       // Released whether or not the shield is still on top: a button left
       // down is worse than a stray release, which apps ignore.
       VirtualPress.post(.leftMouseUp, at: pointer)
-      trace("virtual press ended")
+      trace(reason.map { "virtual press ended: \($0)" } ?? "virtual press ended")
     }
   }
 
@@ -325,4 +345,11 @@ extension ModifierSet {
     if flags.contains(.shift) { set.insert(.shift) }
     self = set
   }
+}
+
+/// Carries the driver's events to the controller, which does not exist yet
+/// when the driver is made.
+@MainActor
+private final class DriverRelay {
+  weak var controller: GestureController?
 }

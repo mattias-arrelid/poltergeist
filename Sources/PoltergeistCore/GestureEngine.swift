@@ -146,6 +146,21 @@ public struct GestureEngine: Sendable {
     press.virtualPosted()
   }
 
+  /// `gesture` found nothing to act on: no window under the pointer, or one
+  /// that cannot be reached, moved or resized. A virtual press it asked for
+  /// has no purpose, so it is not posted, or is released if it was. The
+  /// gesture stays the active one until its keys change, as it would with a
+  /// window.
+  ///
+  /// The window driver answers from its own queue, so by the time it does
+  /// another gesture may be running; that one is left alone.
+  public mutating func foundNoWindow(for gesture: WindowGesture) -> [Effect] {
+    guard tracker.active == gesture else { return [] }
+    var effects: [Effect] = []
+    endVirtualPress(&effects)
+    return effects
+  }
+
   /// Ends whatever is going on — for quitting, and for standing down while
   /// the app's own menu is open. Nothing is left held or up afterwards.
   public mutating func stop() -> [Effect] {

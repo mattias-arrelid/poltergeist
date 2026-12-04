@@ -30,6 +30,8 @@ final class WindowDriver: Sendable {
     case session(SessionSnapshot?)
     /// Answer to `probe(at:)`.
     case probed(WindowInfo?)
+    /// A gesture that began found nothing it could act on.
+    case noWindow(WindowGesture)
   }
 
   // AXUIElement is not Sendable; sessions never leave `queue`.
@@ -106,7 +108,11 @@ final class WindowDriver: Sendable {
         self.flight.withLock { $0 = nil }
       }
       self.session.withLock { $0 = new }
-      if let new { self.observer(.session(new.snapshot(pointer: pointer, actual: new.startFrame))) }
+      if let new {
+        self.observer(.session(new.snapshot(pointer: pointer, actual: new.startFrame)))
+      } else {
+        self.observer(.noWindow(gesture))
+      }
     }
   }
 
