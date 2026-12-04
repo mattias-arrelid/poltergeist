@@ -161,6 +161,8 @@ The code has to build with the Command Line Tools too:
 
 - `dev.py render <dir>` writes `settings.png`, `settings-expanded-later.png`
   (a gesture expanded after the first layout, as a user does it),
+  `settings-permission-needed.png` (as without the permission, with the icon
+  to drag into System Settings),
   `inspector.png`, `inspector-empty.png` and `status-icons.png` (the menu
   bar icon, enlarged, without and with the warning sign), using the preferences of the
   account it runs under. Look at them after every layout change. A good

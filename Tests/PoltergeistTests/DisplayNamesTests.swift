@@ -28,4 +28,14 @@ import Testing
     state.hasRequestedAccess = true
     #expect(state.permissionStep(isGranted: false) == .openSettings)
   }
+
+  @Test func theIconSaysWhichListToDragItInto() {
+    #expect(
+      PermissionPane.deviceControlAndDataAccess.dragInstruction
+        == "If Poltergeist is not in the Device Control and Data Access list in System Settings, "
+        + "drag this icon into it.")
+    #expect(
+      PermissionPane.systemAndAppProtectionOverride.dragHint
+        == "Drag into the System & App Protection Override list in System Settings")
+  }
 }

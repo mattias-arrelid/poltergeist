@@ -95,4 +95,16 @@ extension PermissionPane {
     "Poltergeist moves and resizes other apps' windows with the permission in "
       + "System Settings → \(path)."
   }
+
+  /// Next to the app's icon, while the permission is missing. Says which
+  /// list, and that the icon is what to drag: "drag Poltergeist" read as
+  /// something to find elsewhere.
+  var dragInstruction: String {
+    "If Poltergeist is not in the \(name) list in System Settings, drag this icon into it."
+  }
+
+  /// The icon's tooltip and VoiceOver hint.
+  var dragHint: String {
+    "Drag into the \(name) list in System Settings"
+  }
 }
