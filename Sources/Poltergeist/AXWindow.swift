@@ -225,7 +225,10 @@ struct AXWindow {
     // about: nothing found is then not the whole story.
     var isRefused = false
     var refusedProcessID: pid_t?
-    if shield.isEmpty {
+    // Read again just before asking: the shield may have come up while the
+    // window list was being read. `ClickShield.raise()` publishes the ids
+    // before it shows the windows, so this leaves only the hit-test itself.
+    if shield.isEmpty, ClickShield.windowIDs.withLock({ $0.isEmpty }) {
       switch hitElement(at: point) {
       case .success(let element):
         // Belt and braces: whatever the window list said a moment ago, ask

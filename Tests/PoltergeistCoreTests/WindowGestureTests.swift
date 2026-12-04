@@ -86,6 +86,21 @@ import Testing
     #expect(read.invalidIndices == [1])
   }
 
+  /// A single gesture written without `-array` is read as no list at all
+  /// (the defaults are shown), so the first edit must not drop it for being
+  /// a valid gesture. Kept as an entry, it is read from then on.
+  @Test func writingKeepsAGestureThatWasStoredWithoutAList() {
+    let stored: [String: Any] = ["operation": "resize", "modifiers": ["fn", "shift"]]
+    #expect(WindowGesture.list(fromPreferenceValue: stored).invalidIndices == [0])
+    let edited = [WindowGesture(operation: .move, modifiers: [.fn])]
+    let value = WindowGesture.preferenceValue(of: edited, keepingUnreadIn: stored)
+    #expect(value.count == 2)
+    let read = WindowGesture.list(fromPreferenceValue: value)
+    #expect(
+      read.gestures == edited + [WindowGesture(operation: .resize, modifiers: [.fn, .shift])])
+    #expect(read.invalidIndices.isEmpty)
+  }
+
   @Test func writingWithNothingStoredWritesTheGestures() {
     let edited = [WindowGesture(operation: .move, modifiers: [.fn])]
     let value = WindowGesture.preferenceValue(of: edited, keepingUnreadIn: nil)
