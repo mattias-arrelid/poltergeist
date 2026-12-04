@@ -81,7 +81,9 @@ enum Permission {
   }
 
   /// Every answer macOS gives about the permissions, one line each: tccd's
-  /// and the public checks', which have disagreed before. For a report from
+  /// and the public checks', which have disagreed before. The public checks
+  /// are labelled with how stale they can be (docs/permissions.md): they
+  /// misled twice when read as current. For a report from
   /// a macOS whose rules are not known yet (docs/macos-27.3.md). Asks tccd
   /// three times, about 10 ms each: not for anything frequent.
   static var report: [String] {
@@ -91,11 +93,13 @@ enum Permission {
       "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion): "
         + pane.path,
       "tccd \(accessibilityService): \(answer(tccAllows(accessibilityService)))",
-      "tccd \(postEventService): \(answer(tccAllows(postEventService)))",
-      "tccd \(listenEventService): \(answer(tccAllows(listenEventService)))",
-      "AXIsProcessTrusted: \(answer(AXIsProcessTrusted()))",
-      "CGPreflightPostEventAccess: \(answer(CGPreflightPostEventAccess()))",
-      "CGPreflightListenEventAccess: \(answer(CGPreflightListenEventAccess()))",
+      "tccd \(accessibilityService), in the list: \(answer(isListed))",
+      "tccd \(postEventService), own entry: \(answer(tccAllows(postEventService)))",
+      "tccd \(listenEventService), own entry: \(answer(tccAllows(listenEventService)))",
+      "AXIsProcessTrusted (cached in this process): \(answer(AXIsProcessTrusted()))",
+      "CGPreflightPostEventAccess (as at launch): \(answer(CGPreflightPostEventAccess()))",
+      "CGPreflightListenEventAccess (as at launch): "
+        + answer(CGPreflightListenEventAccess()),
     ]
   }
 
