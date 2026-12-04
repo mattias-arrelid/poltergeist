@@ -94,6 +94,12 @@ and the detailed log has the same each time a permission changes:
    working with no new prompt?
 8. Is the transparency indicator in the menu bar on every gesture?
 9. After `tccutil reset Accessibility`, is the PostEvent grant gone too?
+   The inspector counts posting events and Input Monitoring as allowed
+   whenever the permission is granted, as on 27.2 (`Permission.swift`).
+   Restart Poltergeist and compare its *Post events* and *Input monitoring*
+   icons with the `CGPreflight…` lines that **Copy ▸ Copy Settings** shows:
+   those are read fresh at launch. Where they disagree, the permission no
+   longer covers the service.
 
 Write down what you find against each path in the table, and act on it.
 
