@@ -74,7 +74,10 @@ differ, `docs/macos-27.3.md` says so.
 - No other application is asked anything while tccd says the permission is
   missing (`Permission.lastKnownGranted`, checked in `AXWindow.find`). A
   gesture's begin asks tccd afresh; the inspector's probe goes by the last
-  answer. Otherwise the call is made and its `AXError` decides.
+  answer. Such a gesture is logged as "… was not asked because Poltergeist
+  does not have the permission", with no `AXError`, since none was asked.
+  Otherwise the call is made, its `AXError` decides, and the log names it
+  (`AXError.cannotComplete, -25204`).
 - *Post events* and *Input monitoring* are allowed when tccd allows the
   permission or the service's own entry (`Permission.mayPostEvents`,
   `mayListenToInput`).

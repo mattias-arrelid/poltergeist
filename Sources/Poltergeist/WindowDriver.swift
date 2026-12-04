@@ -196,7 +196,7 @@ final class WindowDriver: Sendable {
       case .noAnswer:
         noAnswer = true
         self.observer(.probed(nil))
-      case .own, .notPermitted, .none:
+      case .own, .notPermitted, .withoutPermission, .none:
         self.observer(.probed(nil))
       }
       if noAnswer {
@@ -257,9 +257,14 @@ final class WindowDriver: Sendable {
           return nil
         }
       case .notPermitted(let processID):
-        let whose = processID.map { "the \(Self.applicationLabel($0)) window" } ?? "the window"
         log(
-          "\(name): ignored, \(whose) under the pointer cannot be reached", because: .notPermitted)
+          "\(name): ignored, \(Self.whose(processID)) under the pointer cannot be reached",
+          because: .notPermitted)
+        return nil
+      case .withoutPermission(let processID):
+        log(
+          "\(name): ignored, \(Self.whose(processID)) under the pointer was not asked",
+          because: .withoutPermission)
         return nil
       case .noAnswer(let processID):
         // Not "no window": there is one, and nothing could move it while its
@@ -304,7 +309,7 @@ final class WindowDriver: Sendable {
       let (isFrontmost, failure) = window.focus()
       // A plain line, also for a refusal: one that matters refuses the move
       // or resize too, and that is the error.
-      let refused = failure.map { " (Accessibility: \($0.reason))" } ?? ""
+      let refused = failure.map { " (Accessibility: \($0.logReason))" } ?? ""
       trace(
         isFrontmost
           ? "\(name): brought the \(label) window to the front\(refused)"
@@ -457,22 +462,24 @@ final class WindowDriver: Sendable {
       because: failure)
   }
 
-  /// Logs what did not happen and why. A refusal for want of the permission
-  /// is an error, every time, saying where to allow Poltergeist; other
-  /// failures (an app that did not answer, a window that is gone) are only
-  /// logged.
-  /// A refusal the user can fix is an error; an application that did not
-  /// answer, a warning; anything else, a plain line.
+  /// Logs what did not happen and why, with the `AXError` behind it. A
+  /// refusal for want of the permission is an error, every time, saying
+  /// where to allow Poltergeist; an application that did not answer, a
+  /// warning; anything else (a window that is gone), a plain line.
   private func log(_ line: String, because failure: AccessibilityFailure) {
-    let line = "\(line) because \(failure.reason)"
-    switch failure {
-    case .notPermitted:
+    let line = "\(line) because \(failure.logReason)"
+    if failure.wantsThePermission {
       traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
-    case .noAnswer:
+    } else if failure == .noAnswer {
       traceWarning(line)
-    default:
+    } else {
       trace(line)
     }
+  }
+
+  /// "the TextEdit window", or "the window" where whose it is is not known.
+  private static func whose(_ processID: pid_t?) -> String {
+    processID.map { "the \(applicationLabel($0)) window" } ?? "the window"
   }
 
   /// The application's name, or its process id when it has none.
