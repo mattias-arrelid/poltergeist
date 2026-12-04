@@ -203,6 +203,10 @@ struct AXWindow {
     /// macOS refused to say: Poltergeist may not control this application
     /// (`processID`, where it is known), or any.
     case notPermitted(processID: pid_t?)
+    /// Nothing was asked, because tccd says the permission is missing
+    /// (`Permission.lastKnownGranted`). Whose window it is comes from the
+    /// window list.
+    case withoutPermission(processID: pid_t?)
     /// The application whose window is there did not answer in time.
     case noAnswer(processID: pid_t)
     case none
@@ -234,7 +238,7 @@ struct AXWindow {
     guard Permission.lastKnownGranted.load(ordering: .relaxed) else {
       let candidate = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
         .first
-      return .notPermitted(processID: candidate?.processID)
+      return .withoutPermission(processID: candidate?.processID)
     }
     // Whether macOS refused a question on the way, and whose window it was
     // about: nothing found is then not the whole story.
@@ -436,10 +440,57 @@ extension AccessibilityFailure {
     case .invalidUIElement: self = .gone
     case .attributeUnsupported, .actionUnsupported, .notImplemented,
       .parameterizedAttributeUnsupported:
-      self = .unsupported
+      self = .unsupported(error.rawValue)
     case .illegalArgument: self = .refused
     case .noValue: self = .noValue
     default: self = .other(error.rawValue)
     }
+  }
+
+  /// The `AXError` it was made from; `nil` where nothing was asked.
+  var error: AXError? {
+    switch self {
+    case .notPermitted: .apiDisabled
+    case .withoutPermission: nil
+    case .noAnswer: .cannotComplete
+    case .gone: .invalidUIElement
+    case .refused: .illegalArgument
+    case .noValue: .noValue
+    case .unsupported(let code), .other(let code): AXError(rawValue: code)
+    }
+  }
+
+  /// `reason`, and the `AXError` behind it by name and number: "it did not
+  /// answer in time (AXError.cannotComplete, -25204)".
+  var logReason: String {
+    error.map { "\(reason) (\($0.logName))" } ?? reason
+  }
+}
+
+extension AXError {
+  /// "AXError.cannotComplete, -25204". Swift prints an `AXError` as its raw
+  /// value only, so the names are written out here, as the SDK spells them.
+  var logName: String {
+    let name: String? =
+      switch self {
+      case .success: "success"
+      case .failure: "failure"
+      case .illegalArgument: "illegalArgument"
+      case .invalidUIElement: "invalidUIElement"
+      case .invalidUIElementObserver: "invalidUIElementObserver"
+      case .cannotComplete: "cannotComplete"
+      case .attributeUnsupported: "attributeUnsupported"
+      case .actionUnsupported: "actionUnsupported"
+      case .notificationUnsupported: "notificationUnsupported"
+      case .notImplemented: "notImplemented"
+      case .notificationAlreadyRegistered: "notificationAlreadyRegistered"
+      case .notificationNotRegistered: "notificationNotRegistered"
+      case .apiDisabled: "apiDisabled"
+      case .noValue: "noValue"
+      case .parameterizedAttributeUnsupported: "parameterizedAttributeUnsupported"
+      case .notEnoughPrecision: "notEnoughPrecision"
+      @unknown default: nil
+      }
+    return "AXError\(name.map { ".\($0)" } ?? ""), \(rawValue)"
   }
 }
