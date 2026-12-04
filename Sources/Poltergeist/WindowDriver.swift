@@ -41,6 +41,9 @@ final class WindowDriver: Sendable {
     let startPointer: CGPoint
     let corner: Corner
     var lastApplied: CGRect
+    /// Whether a refused move or resize has been logged: once per gesture,
+    /// not at pointer rate.
+    var hasReportedFailure = false
     /// Turned off for the gesture; turned back on when it ends.
     let enhancedUserInterface: EnhancedUserInterface?
 
@@ -137,10 +140,10 @@ final class WindowDriver: Sendable {
   /// Reports the window under `pointer` without touching it, for the inspector.
   func probe(at pointer: CGPoint) {
     queue.async {
-      guard AXWindow.isTrusted else { return self.observer(.probed(nil)) }
       switch AXWindow.find(at: pointer) {
-      case .window(let window, let lookup): self.observer(.probed(window.describe(lookup: lookup)))
-      case .own, .none: self.observer(.probed(nil))
+      case .window(let window, let lookup):
+        self.observer(.probed(try? window.describe(lookup: lookup).get()))
+      case .own, .notPermitted, .none: self.observer(.probed(nil))
       }
     }
   }
@@ -156,7 +159,9 @@ final class WindowDriver: Sendable {
     if let previous {
       window = previous.window
       // Described afresh where that is possible: the window has changed since.
-      info = (window as? AXWindow)?.describe(lookup: previous.info.lookup) ?? previous.info
+      info =
+        (window as? AXWindow).flatMap { try? $0.describe(lookup: previous.info.lookup).get() }
+        ?? previous.info
       info.frame = window.frame ?? info.frame
       traceDetail("\(name): carrying on with the window the flight began with")
     } else if let own {
@@ -165,17 +170,25 @@ final class WindowDriver: Sendable {
       window = own
       info = own.info
     } else {
-      guard AXWindow.isTrusted else {
-        trace("\(name): ignored, Accessibility permission not granted")
-        return nil
-      }
+      // No asking first whether we may (`AXIsProcessTrusted`): from macOS
+      // 27.3 the permission can cover some applications and not others, and
+      // only the answer to the call itself tells which.
       switch AXWindow.find(at: pointer) {
       case .window(let found, let lookup):
-        guard let described = found.describe(lookup: lookup) else {
-          trace("\(name): the window under the pointer did not answer")
+        switch found.describe(lookup: lookup) {
+        case .success(let described):
+          (window, info) = (found, described)
+        case .failure(let failure):
+          let label = Self.applicationLabel(found.processID)
+          trace("\(name): ignored, the \(label) window could not be read because \(failure.reason)")
           return nil
         }
-        (window, info) = (found, described)
+      case .notPermitted(let processID):
+        let whose = processID.map { "the \(Self.applicationLabel($0)) window" } ?? "the window"
+        trace(
+          "\(name): ignored, \(whose) under the pointer cannot be reached because "
+            + AccessibilityFailure.notPermitted.reason)
+        return nil
       case .own:
         // Something of ours that is not a regular window: the menu bar item.
         trace("\(name): ignored, nothing to act on here")
@@ -283,7 +296,7 @@ final class WindowDriver: Sendable {
     case .move:
       let target = ResizeGeometry.frame(from: session.startFrame, movedBy: translation)
       guard target.origin != session.lastApplied.origin else { return }
-      window.setPosition(target.origin)
+      report(window.setPosition(target.origin), in: &session)
       session.lastApplied = target
 
     case .resize:
@@ -293,10 +306,10 @@ final class WindowDriver: Sendable {
       guard target != session.lastApplied else { return }
       if session.corner == .bottomRight && mode != .symmetric {
         // The origin is the fixed point: only the size changes.
-        window.setSize(target.size)
+        report(window.setSize(target.size), in: &session)
       } else {
-        window.setPosition(target.origin)
-        window.setSize(target.size)
+        report(window.setPosition(target.origin), in: &session)
+        report(window.setSize(target.size), in: &session)
         // The application may refuse the size (minimum size, size
         // increments). Keep the fixed point pinned regardless.
         if let actual = window.size,
@@ -304,7 +317,7 @@ final class WindowDriver: Sendable {
         {
           let corrected = ResizeGeometry.anchoredFrame(
             start: session.startFrame, corner: session.corner, size: actual, mode: mode)
-          window.setPosition(corrected.origin)
+          report(window.setPosition(corrected.origin), in: &session)
         }
       }
       session.lastApplied = target
@@ -317,6 +330,22 @@ final class WindowDriver: Sendable {
     if isInspecting.load(ordering: .relaxed) {
       observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
     }
+  }
+
+  /// Logs the first move or resize of a gesture that the window refused. The
+  /// gesture goes on: an application that was busy may answer the next one,
+  /// and one macOS asks the user about may be allowed a moment later.
+  private func report(_ failure: AccessibilityFailure?, in session: inout Session) {
+    guard let failure, !session.hasReportedFailure else { return }
+    session.hasReportedFailure = true
+    let label = session.info.applicationName ?? "pid \(session.info.processID)"
+    let verb = session.gesture.operation == .move ? "move" : "resize"
+    trace(
+      "\(session.gesture.label): could not \(verb) the \(label) window because \(failure.reason)")
+  }
+
+  private static func applicationLabel(_ processID: pid_t) -> String {
+    NSRunningApplication(processIdentifier: processID)?.localizedName ?? "pid \(processID)"
   }
 
   private func event(
