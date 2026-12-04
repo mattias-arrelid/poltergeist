@@ -65,7 +65,7 @@ class Masked:
 
 # Hardened runtime: macOS refuses to load other code into the app (and to let
 # a debugger attach, or to honour DYLD_* variables). It closes one way for
-# another program to act with the app's Accessibility permission, not every
+# another program to act with the app's permission to control other apps, not every
 # way: the key above signs for anything running under the account.
 HARDENED_RUNTIME = ("--options", "runtime")
 
@@ -374,7 +374,7 @@ def bundle(arguments: argparse.Namespace) -> None:
 def sign(bundle_path: Path, *, ad_hoc: bool, debuggable: bool) -> None:
     if not ad_hoc and identity_hash() is None:
         # An ad-hoc signature is different for every build, and macOS ties the
-        # Accessibility permission to the signature: the switch in System
+        # permission to control other apps to the signature: the switch in System
         # Settings stays on, but no longer applies to the new build. So never
         # fall back to ad hoc silently; create the identity instead.
         print(

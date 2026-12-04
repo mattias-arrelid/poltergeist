@@ -71,6 +71,12 @@ Commits.
   "pointer", never "mouse" or "cursor". "Mouse" stays only in the definition
   of a press and in the names of system events and APIs (`mouseMoved`,
   `leftMouseDown`, `NSEvent.mouseLocation`).
+- **The permission** is the one Poltergeist needs to move other apps'
+  windows. The API behind it is Accessibility, and code, `tccutil` and
+  comments about the API say so. What the user reads names the pane System
+  Settings shows, which macOS has renamed (`PermissionPane`, in Core):
+  Device Control and Data Access on 27.0 to 27.2, System & App Protection
+  Override from 27.3. Copy never sends the user to "Accessibility".
 - The UI calls `nativeMove` "macOS built-in move". The wording the windows
   use lives in `DisplayNames.swift`; logs and command line output use the
   preference spellings (`WindowGesture.label`).

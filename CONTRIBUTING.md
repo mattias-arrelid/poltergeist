@@ -58,12 +58,13 @@ it). The **Poltergeist** scheme builds, tests (⌘U) and runs (⌘R) the app.
 Quit the installed copy first: only one runs at a time.
 
 Run from Xcode, Poltergeist can only move and resize its own windows. macOS
-ties the Accessibility permission to the exact binary, and Xcode signs each
+ties the permission to control other apps to the exact binary, and Xcode signs each
 build differently, so a permission given to one build does not carry over to
 the next. For everything else — the settings and inspector windows,
 preferences, notifications, commands — Xcode's Run is the quickest loop. If
 **Request Access…** added a Poltergeist entry with a terminal icon to
-System Settings → Accessibility, remove it with **−**.
+System Settings → Privacy & Security → Device Control and Data Access
+(System & App Protection Override from macOS 27.3), remove it with **−**.
 
 To debug gestures on other apps' windows, build a debug bundle signed with
 your local certificate, which keeps the permission:
