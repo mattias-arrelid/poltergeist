@@ -1,0 +1,32 @@
+name: Pull request title
+
+# Pull requests are squash-merged, so the title becomes the commit on main:
+# it has to be a Conventional Commit, as every commit does (.githooks).
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      # The title is passed in the environment, never written into the
+      # command: it is text anyone opening a pull request chooses.
+      - name: Conventional Commit
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: uv run scripts/dev.py pr-title

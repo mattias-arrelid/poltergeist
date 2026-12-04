@@ -21,17 +21,20 @@ uv run scripts/dev.py icon           # rasterise AppIcon.svg into AppIcon.icns
 uv run scripts/dev.py setup-signing  # create the signing identity (bundle does it too)
 ```
 
-Always go through `dev.py` rather than bare `swift build` / `swift test`; it
-carries the toolchain workarounds below. Commit only after `check` exits 0,
-and chain steps with `&&`, never `;`. Commit messages follow Conventional
-Commits.
+Commit only after `check` exits 0, and chain steps with `&&`, never `;`.
 
-A rule a tool can check is checked by one, not only written down here:
-`check` runs swift-format (`.swift-format`, which also forbids force
-unwraps, force casts and `try!`) and `scripts/rules.py`, the project's own
-rules as patterns, with tests in `scripts/test_rules.py`. This file says
-why. When a new rule can be told from the text of a line, add it to
-`rules.py` as well.
+A rule a tool can check is checked by one, and its reason is in the message
+it fails with, not here:
+- `check` runs swift-format (`.swift-format`: also no force unwraps, force
+  casts or `try!`) and `scripts/rules.py`, the project's own rules as
+  patterns (tests in `scripts/test_rules.py`). When a new rule can be told
+  from the text of a line, it goes there.
+- Git runs `.githooks` (every `dev.py` command sets `core.hooksPath`): the
+  fast half of `check` before a commit, and a Conventional Commit message.
+  CI checks the pull request's title the same way, as it becomes the commit
+  on `main`.
+- Claude Code runs `scripts/claude_hook.py` before a shell command
+  (`.claude/settings.json`), and refuses a bare `swift build` / `swift test`.
 
 ## Layout
 
