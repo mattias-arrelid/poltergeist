@@ -1,3 +1,4 @@
+import Foundation
 import PoltergeistCore
 
 // How the settings window and the inspector word things. (Logs and command
@@ -86,5 +87,19 @@ extension WindowGesture {
     return press == .held
       ? "\(operation.displayName) with \(keys) and a press"
       : "\(operation.displayName) with \(keys)"
+  }
+}
+
+extension PermissionPane {
+  /// The pane on the macOS this runs on.
+  static var current: PermissionPane {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    return PermissionPane(macOSMajor: version.majorVersion, minor: version.minorVersion)
+  }
+
+  /// Under the permission row of the settings window.
+  var explanation: String {
+    "Poltergeist moves and resizes other apps' windows with the permission in "
+      + "System Settings → \(path)."
   }
 }

@@ -73,9 +73,15 @@ notification, which any app can read.
 
 ### Commands and permissions
 
-Commands run with Poltergeist's Accessibility permission, and the list of
+Poltergeist moves and resizes other apps' windows through the Accessibility
+API. System Settings lists the permission for it under **Privacy & Security →
+Device Control and Data Access** on macOS 27.0 to 27.2, and under **Privacy &
+Security → System & App Protection Override** from macOS 27.3. The settings
+window names the one your Mac has.
+
+Commands run with that permission, and the list of
 commands is an ordinary preference that any program running as you can
-change. Granting Poltergeist Accessibility therefore grants it, in effect, to
+change. Granting Poltergeist the permission therefore grants it, in effect, to
 everything you run. `--print-settings` lists every command, so you can check
 they are all yours.
 
@@ -141,7 +147,7 @@ POLTERGEIST_DEBUG=1 $APP        # the log on stderr (2: detailed)
 
 The first build creates a self-signed certificate in its own keychain,
 `~/Library/Keychains/poltergeist-signing.keychain-db`, so that macOS keeps the
-Accessibility grant across rebuilds. Its password is in `scripts/dev.py`; it
+permission across rebuilds. Its password is in `scripts/dev.py`; it
 guards nothing but that certificate, which no other Mac trusts.
 
 To uninstall, quit Poltergeist, then:
@@ -149,7 +155,7 @@ To uninstall, quit Poltergeist, then:
 ```sh
 rm -r /Applications/Poltergeist.app
 defaults delete com.arrelid.poltergeist
-tccutil reset Accessibility com.arrelid.poltergeist
+tccutil reset Accessibility com.arrelid.poltergeist   # the permission, by its old name
 security delete-keychain ~/Library/Keychains/poltergeist-signing.keychain-db
 defaults delete -g NSWindowShouldDragOnGesture   # if you turned on macOS's move
 ```
