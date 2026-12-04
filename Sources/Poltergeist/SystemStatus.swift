@@ -2,13 +2,15 @@ import AppKit
 import Observation
 import ServiceManagement
 
-/// Three facts about the system that the windows show and that cannot be
-/// observed, only asked for: the Accessibility grant, the macOS window
-/// dragging setting, and the login item. Polled while a window is open.
+/// Facts about the system that the windows show and that cannot be
+/// observed, only asked for: the permission (and whether it covers posting
+/// events), the macOS window dragging setting, and the login item. Polled
+/// while a window is open.
 @MainActor
 @Observable
 final class SystemStatus {
-  private(set) var isTrusted = AXWindow.isTrusted
+  private(set) var isGranted = Permission.isGranted
+  private(set) var mayPostEvents = Permission.mayPostEvents
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -31,8 +33,10 @@ final class SystemStatus {
 
   /// Assigns only what changed, so views are not redrawn for nothing.
   func refresh() {
-    let trusted = AXWindow.isTrusted
-    if trusted != isTrusted { isTrusted = trusted }
+    let granted = Permission.isGranted
+    if granted != isGranted { isGranted = granted }
+    let post = Permission.mayPostEvents
+    if post != mayPostEvents { mayPostEvents = post }
     // Also picks up `defaults write -g ...` done elsewhere.
     let drag = SystemDragGesture.state
     if drag != systemDrag { systemDrag = drag }

@@ -30,8 +30,6 @@ struct AXWindow {
   /// How long a single Accessibility call may block on an unresponsive application.
   static let messagingTimeout: Float = 0.5
 
-  static var isTrusted: Bool { AXIsProcessTrusted() }
-
   // MARK: Attributes
 
   var processID: pid_t {
