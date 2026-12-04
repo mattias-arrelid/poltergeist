@@ -35,6 +35,21 @@ import Testing
     #expect(plan.step(to: CGPoint(x: 140, y: 190), after: step.target) == nil)
   }
 
+  @Test(arguments: [false, true])
+  func aResizeToWhereItAlreadyIsAsksNothing(nearest: Bool) throws {
+    let plan = try #require(plan(.resize, nearest: nearest))
+    let step = try #require(plan.step(to: CGPoint(x: 140, y: 240), after: start))
+    #expect(plan.step(to: CGPoint(x: 140, y: 240), after: step.target) == nil)
+    // Dragged past the smallest size, towards the opposite corner: further
+    // on, the window stays as it is.
+    let inwards: CGFloat = nearest ? 1 : -1
+    let smallest = try #require(
+      plan.step(to: CGPoint(x: 1000 * inwards, y: 1000 * inwards), after: start))
+    #expect(smallest.target.size == ResizeGeometry.minimumSize)
+    #expect(
+      plan.step(to: CGPoint(x: 2000 * inwards, y: 2000 * inwards), after: smallest.target) == nil)
+  }
+
   @Test func theCornerIsBottomRightUnlessTheNearestIsAskedFor() throws {
     #expect(try #require(plan(.resize)).corner == .bottomRight)
     #expect(try #require(plan(.resize, nearest: true)).corner == .topLeft)
