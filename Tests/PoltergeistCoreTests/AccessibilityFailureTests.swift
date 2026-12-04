@@ -8,7 +8,15 @@ import Testing
       AccessibilityFailure.notPermitted.reason == "macOS does not let Poltergeist control it")
   }
 
-  @Test func anUnknownErrorIsKeptForTheLog() {
-    #expect(AccessibilityFailure.other(-1).reason == "of Accessibility error -1")
+  @Test func notAskingSaysWhyRatherThanBlamingMacOS() {
+    #expect(
+      AccessibilityFailure.withoutPermission.reason == "Poltergeist does not have the permission")
+  }
+
+  @Test func onlyMissingPermissionIsTheUsersToFix() {
+    #expect(AccessibilityFailure.notPermitted.wantsThePermission)
+    #expect(AccessibilityFailure.withoutPermission.wantsThePermission)
+    #expect(!AccessibilityFailure.noAnswer.wantsThePermission)
+    #expect(!AccessibilityFailure.other(-1).wantsThePermission)
   }
 }
