@@ -72,7 +72,7 @@ final class ClickShield {
   func isFrontmost(at point: CGPoint) -> Bool {
     guard isUp else { return false }
     let ids = Self.windowIDs.withLock { $0 }
-    let windows = AXWindow.onScreenWindows(allLayers: true)
+    let windows = AXWindow.onScreenWindows()
     // Asked while a virtual press waits, for every movement and tick: which
     // processes are VoiceOver's is looked up only when the shield is not
     // first anyway.

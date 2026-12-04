@@ -43,7 +43,7 @@ final class OwnWindow: TargetWindow, Sendable {
   @MainActor
   static func under(_ point: CGPoint) -> OwnWindow? {
     let shield = ClickShield.windowIDs.withLock { $0 }
-    let listed = AXWindow.onScreenWindows(allLayers: true)
+    let listed = AXWindow.onScreenWindows()
     guard
       let own = WindowList.ownWindow(
         at: point, in: listed, ownProcessID: getpid(), ignoring: shield),
