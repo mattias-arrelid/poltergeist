@@ -12,6 +12,7 @@ import ServiceManagement
 final class SystemStatus {
   private(set) var isGranted = Permission.isGranted
   private(set) var mayPostEvents = Permission.mayPostEvents
+  private(set) var mayListenToInput = Permission.mayListenToInput
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -21,7 +22,10 @@ final class SystemStatus {
   private static let pollInterval: TimeInterval = 2
 
   init() {
-    Permission.observeChanges { [weak self] in self?.refreshPermission() }
+    Permission.observeChanges { [weak self] in
+      traceDetail("a permission changed:\n  " + Permission.report.joined(separator: "\n  "))
+      self?.refreshPermission()
+    }
   }
 
   /// For `--render-ui`: the permission as given, whatever tccd says, so the
@@ -60,6 +64,8 @@ final class SystemStatus {
     if granted != isGranted { isGranted = granted }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
+    let listen = Permission.mayListenToInput
+    if listen != mayListenToInput { mayListenToInput = listen }
   }
 
   func setSystemDrag(_ enabled: Bool) {

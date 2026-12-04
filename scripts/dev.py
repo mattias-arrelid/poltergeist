@@ -439,8 +439,9 @@ def install(arguments: argparse.Namespace) -> None:
         print(f"Installed {destination} — start it with: open {destination}")
     print(
         "If System Settings shows Poltergeist as allowed but the app says it needs permission, the "
-        f"entry belongs to an older signature: run `tccutil reset Accessibility {BUNDLE_IDENTIFIER}` "
-        "and allow it again."
+        "entry may belong to an older signature: remove Poltergeist from the list with -, then "
+        f"add it again (or `tccutil reset Accessibility {BUNDLE_IDENTIFIER}`). The inspector's "
+        "Copy Settings shows what macOS answers."
     )
 
 

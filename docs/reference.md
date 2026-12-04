@@ -142,7 +142,7 @@ From a terminal:
 
 ```sh
 APP=/Applications/Poltergeist.app/Contents/MacOS/Poltergeist
-$APP --print-settings           # the preferences as the app understands them
+$APP --print-settings           # the preferences as the app understands them, and what macOS says about the permissions
 $APP --listen                   # every notification, one JSON object per line
 $APP --test-signal fn+control   # send a gesture's begin and end; exit 1 if a command fails
 POLTERGEIST_DEBUG=1 $APP        # the log on stderr (2: detailed)
@@ -161,6 +161,7 @@ To uninstall, quit Poltergeist, then:
 rm -r /Applications/Poltergeist.app
 defaults delete com.arrelid.poltergeist
 tccutil reset Accessibility com.arrelid.poltergeist   # the permission, by its old name
+tccutil reset PostEvent com.arrelid.poltergeist       # posting events, if granted on its own
 security delete-keychain ~/Library/Keychains/poltergeist-signing.keychain-db
 defaults delete -g NSWindowShouldDragOnGesture   # if you turned on macOS's move
 ```

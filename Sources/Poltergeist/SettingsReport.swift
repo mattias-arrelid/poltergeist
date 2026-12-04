@@ -3,7 +3,8 @@ import PoltergeistCore
 /// The preferences as the app understands them, as text: what
 /// `Poltergeist --print-settings` prints and what the inspector's
 /// **Copy Settings** button copies. For checking the effect of a
-/// `defaults write`, and for bug reports.
+/// `defaults write`, and for bug reports, which is why macOS's answers about
+/// the permissions follow.
 enum SettingsReport {
   @MainActor
   static func text(for settings: AppSettings) -> String {
@@ -11,6 +12,7 @@ enum SettingsReport {
       enabled: settings.enabled, showMenuBarIcon: settings.showMenuBarIcon,
       showInDock: settings.showInDock, systemDrag: SystemDragGesture.state,
       gestures: settings.gestures, invalidGestureCount: settings.invalidGestureCount)
+      + "\npermissions:\n" + Permission.report.map { "  \($0)" }.joined(separator: "\n")
   }
 
   static func text(
