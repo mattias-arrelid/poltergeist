@@ -11,11 +11,37 @@ import PoltergeistCore
 /// What to do with the answers is decided in Core (`PermissionPane`,
 /// `PermissionStep`); the windows word it (`DisplayNames.swift`).
 enum Permission {
-  /// Whether macOS reports the permission as granted. For telling the user,
-  /// never for deciding whether to make an Accessibility call: from macOS
-  /// 27.3 the permission can cover some applications and not others, and
-  /// only the call's own answer says which (`AccessibilityFailure`).
-  static var isGranted: Bool { AXIsProcessTrusted() }
+  /// Whether the permission is granted, as the windows report it. Never for
+  /// deciding whether to make an Accessibility call: from macOS 27.3 the
+  /// permission can cover some applications and not others, and only the
+  /// call's own answer says which (`AccessibilityFailure`).
+  ///
+  /// `AXIsProcessTrusted()` alone is not to be believed when it says yes:
+  /// after the grant was taken away (`tccutil reset`, macOS 27.2) it went on
+  /// answering true for the rest of the run, while every Accessibility call
+  /// was refused. So a yes is confirmed by one real call, to the Dock.
+  static var isGranted: Bool {
+    AXIsProcessTrusted() && !isRefusedByDock
+  }
+
+  /// Whether macOS refuses an Accessibility question about the Dock: always
+  /// running, quick to answer, and never Poltergeist itself, so this is safe
+  /// on any thread. With no Dock to ask, nothing is known to be refused.
+  private static var isRefusedByDock: Bool {
+    guard
+      let dock = NSRunningApplication.runningApplications(
+        withBundleIdentifier: dockBundleIdentifier
+      ).first
+    else { return false }
+    let element = AXUIElementCreateApplication(dock.processIdentifier)
+    AXUIElementSetMessagingTimeout(element, AXWindow.messagingTimeout)
+    var role: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+    return AccessibilityFailure(error) == .notPermitted
+  }
+
+  /// The SDK declares no constant for the Dock's bundle identifier.
+  private static let dockBundleIdentifier = "com.apple.dock"
 
   /// Whether macOS lets Poltergeist post events, as the virtual press does.
   /// A TCC service of its own (PostEvent), listed with the permission in

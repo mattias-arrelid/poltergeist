@@ -206,6 +206,11 @@ import` in the one file that needs it.
   only the answer to the call says which. `AXIsProcessTrusted()` is for
   telling the user, not for deciding. A refused move or resize is logged once
   per gesture, and the gesture goes on.
+- Even for telling the user, `AXIsProcessTrusted()` is believed only when it
+  says no. After the grant was taken away (`tccutil reset`, 27.2) it went on
+  saying yes for the rest of the run while every call was refused, and the
+  settings window said "Permission granted". `Permission.isGranted` confirms
+  a yes with one real call, to the Dock.
 - While a gesture runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
   and back on after the end commands. Chromium and Electron apps draw frames
