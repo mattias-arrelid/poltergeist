@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = MainMenu.make(
       showSettings: #selector(showSettings), showInspector: #selector(showInspector), target: self)
     Services.inspectorState.collectErrors()
+    AXWindow.limitMessaging()
     Services.gestures.start()
     _ = Services.statusItem
     // No permission prompt here: the settings window explains what is needed

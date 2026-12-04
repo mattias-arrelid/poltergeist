@@ -72,11 +72,16 @@ final class ClickShield {
   func isFrontmost(at point: CGPoint) -> Bool {
     guard isUp else { return false }
     let ids = Self.windowIDs.withLock { $0 }
+    let windows = AXWindow.onScreenWindows(allLayers: true)
+    // Asked while a virtual press waits, for every movement and tick: which
+    // processes are VoiceOver's is looked up only when the shield is not
+    // first anyway.
+    if WindowList.isFrontmost(ids, at: point, in: windows) { return true }
     let voiceOver = NSRunningApplication.runningApplications(
       withBundleIdentifier: Self.voiceOverBundleIdentifier
     ).map(\.processIdentifier)
-    return WindowList.isFrontmost(
-      ids, at: point, in: AXWindow.onScreenWindows(allLayers: true), seeThrough: Set(voiceOver))
+    guard !voiceOver.isEmpty else { return false }
+    return WindowList.isFrontmost(ids, at: point, in: windows, seeThrough: Set(voiceOver))
   }
 
   private static let voiceOverBundleIdentifier = "com.apple.VoiceOver"
