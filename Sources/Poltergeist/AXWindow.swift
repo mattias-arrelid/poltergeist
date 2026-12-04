@@ -44,16 +44,21 @@ struct AXWindow {
 
   var isFullScreen: Bool { Self.attribute(element, "AXFullScreen") as? Bool ?? false }
 
-  var position: CGPoint? {
-    guard let value = Self.axValue(element, kAXPositionAttribute) else { return nil }
-    var point = CGPoint.zero
-    return AXValueGetValue(value, .cgPoint, &point) ? point : nil
-  }
+  var position: CGPoint? { try? positionResult.get() }
 
   var size: CGSize? {
-    guard let value = Self.axValue(element, kAXSizeAttribute) else { return nil }
+    guard let value = try? Self.axValue(element, kAXSizeAttribute).get() else { return nil }
     var size = CGSize.zero
     return AXValueGetValue(value, .cgSize, &size) ? size : nil
+  }
+
+  /// The position, or why it could not be had: the first thing asked of a
+  /// window, so where macOS refuses, this is where it says so.
+  private var positionResult: Result<CGPoint, AccessibilityFailure> {
+    Self.axValue(element, kAXPositionAttribute).flatMap { value in
+      var point = CGPoint.zero
+      return AXValueGetValue(value, .cgPoint, &point) ? .success(point) : .failure(.noValue)
+    }
   }
 
   var frame: CGRect? {
@@ -95,16 +100,20 @@ struct AXWindow {
     return running?.isActive == true
   }
 
-  func setPosition(_ position: CGPoint) {
+  @discardableResult
+  func setPosition(_ position: CGPoint) -> AccessibilityFailure? {
     var position = position
-    guard let value = AXValueCreate(.cgPoint, &position) else { return }
-    AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+    guard let value = AXValueCreate(.cgPoint, &position) else { return .refused }
+    return AccessibilityFailure(
+      AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value))
   }
 
-  func setSize(_ size: CGSize) {
+  @discardableResult
+  func setSize(_ size: CGSize) -> AccessibilityFailure? {
     var size = size
-    guard let value = AXValueCreate(.cgSize, &size) else { return }
-    AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+    guard let value = AXValueCreate(.cgSize, &size) else { return .refused }
+    return AccessibilityFailure(
+      AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value))
   }
 
   /// The window's `CGWindowID`, the id other window tools use too. From the
@@ -115,23 +124,31 @@ struct AXWindow {
     return id
   }
 
-  /// Everything the inspector and signals want to know about the window.
-  func describe(lookup: Lookup) -> WindowInfo? {
-    guard let frame else { return nil }
+  /// Everything the inspector and signals want to know about the window, or
+  /// why the window would not say.
+  func describe(lookup: Lookup) -> Result<WindowInfo, AccessibilityFailure> {
+    let position: CGPoint
+    switch positionResult {
+    case .success(let value): position = value
+    case .failure(let failure): return .failure(failure)
+    }
+    guard let size else { return .failure(.noValue) }
+    let frame = CGRect(origin: position, size: size)
     let pid = processID
     let application = NSRunningApplication(processIdentifier: pid)
-    return WindowInfo(
-      processID: pid,
-      bundleIdentifier: application?.bundleIdentifier,
-      applicationName: application?.localizedName,
-      title: title,
-      windowID: windowID,
-      frame: frame,
-      canMove: canMove,
-      canResize: canResize,
-      isFullScreen: isFullScreen,
-      lookup: lookup
-    )
+    return .success(
+      WindowInfo(
+        processID: pid,
+        bundleIdentifier: application?.bundleIdentifier,
+        applicationName: application?.localizedName,
+        title: title,
+        windowID: windowID,
+        frame: frame,
+        canMove: canMove,
+        canResize: canResize,
+        isFullScreen: isFullScreen,
+        lookup: lookup
+      ))
   }
 
   /// How the window under the pointer was found.
@@ -146,6 +163,9 @@ struct AXWindow {
     /// Something of Poltergeist's own, which must not be asked about here:
     /// see `WindowList.ownWindow`. Its real windows are handled by `OwnWindow`.
     case own
+    /// macOS refused to say: Poltergeist may not control this application
+    /// (`processID`, where it is known), or any.
+    case notPermitted(processID: pid_t?)
     case none
   }
 
@@ -170,19 +190,38 @@ struct AXWindow {
     {
       return .own
     }
-    if shield.isEmpty, let element = hitElement(at: point) {
-      // Belt and braces: whatever the window list said a moment ago, ask
-      // nothing of an element of our own. Whose it is can be told without
-      // asking it; one of our windows may have come up since the list was read.
-      var processID: pid_t = 0
-      AXUIElementGetPid(element, &processID)
-      if processID == ownProcessID { return .none }
-      if let window = window(containing: element) { return .window(window, .hitTest) }
+    // Whether macOS refused a question on the way, and whose window it was
+    // about: nothing found is then not the whole story.
+    var isRefused = false
+    var refusedProcessID: pid_t?
+    if shield.isEmpty {
+      switch hitElement(at: point) {
+      case .success(let element):
+        // Belt and braces: whatever the window list said a moment ago, ask
+        // nothing of an element of our own. Whose it is can be told without
+        // asking it; one of our windows may have come up since the list was read.
+        var processID: pid_t = 0
+        AXUIElementGetPid(element, &processID)
+        if processID == ownProcessID { return .none }
+        if let window = window(containing: element) { return .window(window, .hitTest) }
+      case .failure(.notPermitted):
+        isRefused = true
+      case .failure:
+        break
+      }
     }
     for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID) {
-      if let window = accessibilityWindow(of: candidate) { return .window(window, .windowList) }
+      switch accessibilityWindow(of: candidate) {
+      case .success(let window?):
+        return .window(window, .windowList)
+      case .failure(.notPermitted):
+        isRefused = true
+        refusedProcessID = refusedProcessID ?? candidate.processID
+      case .success(nil), .failure:
+        continue
+      }
     }
-    return .none
+    return isRefused ? .notPermitted(processID: refusedProcessID) : .none
   }
 
   // MARK: Lookup
@@ -193,15 +232,15 @@ struct AXWindow {
   }
 
   /// Asks the Accessibility hit-test for the element under the point.
-  private static func hitElement(at point: CGPoint) -> AXUIElement? {
+  private static func hitElement(at point: CGPoint) -> Result<AXUIElement, AccessibilityFailure> {
     let systemWide = AXUIElementCreateSystemWide()
     AXUIElementSetMessagingTimeout(systemWide, messagingTimeout)
     var hit: AXUIElement?
-    guard
-      AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit)
-        == .success
-    else { return nil }
-    return hit
+    let error = AXUIElementCopyElementAtPosition(
+      systemWide, Float(point.x), Float(point.y), &hit)
+    if let failure = AccessibilityFailure(error) { return .failure(failure) }
+    guard let hit else { return .failure(.noValue) }
+    return .success(hit)
   }
 
   /// Walks up from an element to its window. Asks the element's application,
@@ -225,21 +264,27 @@ struct AXWindow {
   ///
   /// Nil when the application does not report it as a window, as for an
   /// overlay on a higher layer.
-  private static func accessibilityWindow(of target: ListedWindow) -> AXWindow? {
+  private static func accessibilityWindow(
+    of target: ListedWindow
+  ) -> Result<AXWindow?, AccessibilityFailure> {
     let application = AXUIElementCreateApplication(target.processID)
     AXUIElementSetMessagingTimeout(application, messagingTimeout)
-    guard let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] else {
-      return nil
+    let windows: [AXUIElement]
+    switch copy(application, kAXWindowsAttribute) {
+    case .success(let value): windows = value as? [AXUIElement] ?? []
+    case .failure(let failure): return .failure(failure)
     }
     let candidates = windows.map(AXWindow.init(element:))
-    if let match = candidates.first(where: { $0.windowID == target.id }) { return match }
+    if let match = candidates.first(where: { $0.windowID == target.id }) { return .success(match) }
     // Only if the id cannot be had, and only for a normal window: the window
     // at the same place.
-    guard target.layer == 0 else { return nil }
-    return candidates.first { window in
-      guard window.windowID == nil, let frame = window.frame else { return false }
-      return abs(frame.minX - target.bounds.minX) <= 1 && abs(frame.minY - target.bounds.minY) <= 1
-    }
+    guard target.layer == 0 else { return .success(nil) }
+    return .success(
+      candidates.first { window in
+        guard window.windowID == nil, let frame = window.frame else { return false }
+        return abs(frame.minX - target.bounds.minX) <= 1
+          && abs(frame.minY - target.bounds.minY) <= 1
+      })
   }
 
   /// On-screen windows, front to back: normal (layer 0) ones only, or all
@@ -272,17 +317,31 @@ struct AXWindow {
   }
 
   private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
-      return nil
-    }
-    return value
+    try? copy(element, name).get()
   }
 
-  private static func axValue(_ element: AXUIElement, _ name: String) -> AXValue? {
-    guard let value = attribute(element, name), CFGetTypeID(value) == AXValueGetTypeID() else {
-      return nil
+  private static func copy(
+    _ element: AXUIElement, _ name: String
+  ) -> Result<CFTypeRef, AccessibilityFailure> {
+    var value: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    if let failure = AccessibilityFailure(error) { return .failure(failure) }
+    guard let value else { return .failure(.noValue) }
+    return .success(value)
+  }
+
+  private static func axValue(
+    _ element: AXUIElement, _ name: String
+  ) -> Result<AXValue, AccessibilityFailure> {
+    copy(element, name).flatMap { value in
+      CFGetTypeID(value) == AXValueGetTypeID() ? .success(value as! AXValue) : .failure(.noValue)
     }
-    return (value as! AXValue)
+  }
+}
+
+extension AccessibilityFailure {
+  /// `nil` for `.success`.
+  init?(_ error: AXError) {
+    self.init(code: error.rawValue)
   }
 }

@@ -7,8 +7,10 @@ protocol TargetWindow {
   /// Accessibility coordinates.
   var frame: CGRect? { get }
   var size: CGSize? { get }
-  func setPosition(_ position: CGPoint)
-  func setSize(_ size: CGSize)
+  /// - Returns: why the window was not moved, where it says so.
+  @discardableResult func setPosition(_ position: CGPoint) -> AccessibilityFailure?
+  /// - Returns: why the window was not resized, where it says so.
+  @discardableResult func setSize(_ size: CGSize) -> AccessibilityFailure?
   /// Brings the window to the front; `true` if that took effect.
   func focus() -> Bool
 }
@@ -76,15 +78,18 @@ final class OwnWindow: TargetWindow, Sendable {
   var frame: CGRect? { current.withLock { $0 } }
   var size: CGSize? { current.withLock { $0.size } }
 
-  func setPosition(_ position: CGPoint) {
+  @discardableResult
+  func setPosition(_ position: CGPoint) -> AccessibilityFailure? {
     apply(
       current.withLock { frame in
         frame.origin = position
         return frame
       })
+    return nil
   }
 
-  func setSize(_ size: CGSize) {
+  @discardableResult
+  func setSize(_ size: CGSize) -> AccessibilityFailure? {
     // Respect the window's minimum ourselves, and report the result as the
     // size it took, so a resize from the left or top stays anchored.
     let clamped = CGSize(
@@ -94,6 +99,7 @@ final class OwnWindow: TargetWindow, Sendable {
         frame.size = clamped
         return frame
       })
+    return nil
   }
 
   /// Catches up with a window that something else is moving — macOS, during
