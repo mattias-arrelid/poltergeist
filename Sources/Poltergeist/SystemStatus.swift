@@ -14,6 +14,9 @@ import Synchronization
 @Observable
 final class SystemStatus {
   private(set) var isGranted = Permission.isGranted
+  /// Whether Poltergeist is in the list in System Settings, switched on or
+  /// off; `nil` if that cannot be told. Decides what the button does.
+  private(set) var isListed = Permission.isListed
   private(set) var mayPostEvents = Permission.mayPostEvents
   private(set) var mayListenToInput = Permission.mayListenToInput
   private(set) var systemDrag = SystemDragGesture.state
@@ -31,10 +34,11 @@ final class SystemStatus {
     }
   }
 
-  /// For `--render-ui`: the permission as given, whatever tccd says, so the
-  /// rows shown only without it can be looked at.
-  init(isGranted: Bool) {
+  /// For `--render-ui`: the permission and the list as given, whatever tccd
+  /// says, so the rows shown only without them can be looked at.
+  init(isGranted: Bool, isListed: Bool?) {
     self.isGranted = isGranted
+    self.isListed = isListed
   }
 
   /// Call when the first of the app's windows opens and when the last one
@@ -66,6 +70,9 @@ final class SystemStatus {
     let granted = Permission.isGranted
     Permission.lastKnownGranted.store(granted, ordering: .relaxed)
     if granted != isGranted { isGranted = granted }
+    // Asking adds Poltergeist to the list, and tccd announces that too.
+    let listed = Permission.isListed
+    if listed != isListed { isListed = listed }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
     let listen = Permission.mayListenToInput

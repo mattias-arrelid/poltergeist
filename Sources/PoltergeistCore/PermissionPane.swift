@@ -56,11 +56,19 @@ public enum PermissionStep: Equatable, Sendable {
 
   /// One thing on screen per click. Where macOS shows a dialog, asking is
   /// that thing: it has its own "Open System Settings" button, so opening
-  /// the pane as well would put two things up. It shows the dialog only once
-  /// per launch, so after asking, or once the permission is granted, the
-  /// button is a plain shortcut to the pane.
-  public static func next(isGranted: Bool, hasAsked: Bool, pane: PermissionPane) -> Self {
-    if isGranted || hasAsked { return .openSettings }
+  /// the pane as well would put two things up. macOS shows it only while
+  /// Poltergeist is not in the list at all, switched on or off: once it is
+  /// (`isListed`), asking shows nothing, and the button is a plain shortcut
+  /// to the pane, as it is once the permission is granted.
+  ///
+  /// - Parameters:
+  ///   - isListed: whether Poltergeist is in the list, or `nil` where that
+  ///     cannot be told. Then asking once per launch (`hasAsked`) stands in
+  ///     for it: the dialog has come up by then, if it was going to.
+  public static func next(
+    isGranted: Bool, isListed: Bool?, hasAsked: Bool, pane: PermissionPane
+  ) -> Self {
+    if isGranted || (isListed ?? hasAsked) { return .openSettings }
     return pane.showsPrompt ? .ask : .askAndOpenSettings
   }
 }

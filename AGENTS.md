@@ -223,7 +223,7 @@ import` in the one file that needs it.
 - A window's `CGWindowID` comes from the private `_AXUIElementGetWindow`
   (declared in `Sources/AXPrivate`, in C, so that Swift calls it with the C
   calling convention), as in every other window manager; the public API has
-  no way to get it. It is one of two private calls.
+  no way to get it. The others are tccd's, below.
 - Whether the permission is granted now is asked of tccd, with the private
   `TCCAccessCheckAuditToken` (`Permission.isGranted`), looked up at run time
   with `dlsym` and called through a `@convention(c)` type, so that the app
@@ -375,9 +375,12 @@ import` in the one file that needs it.
 - The app needs a main menu even though it is never shown: ⌘Q, ⌘W, ⌘, and
   copy/paste in text fields are its key equivalents.
 - Never ask macOS for the permission at launch. The settings button puts
-  one thing on screen per click: where macOS shows a dialog (27.0 to 27.2)
-  it asks, and the next click opens the pane; where asking shows nothing
-  (27.3) one click asks and opens the pane (`PermissionStep`, in Core).
+  one thing on screen per click: while Poltergeist is not in the list
+  (`TCCAccessPreflight`, `Permission.isListed`) and macOS shows a dialog
+  (27.0 to 27.2), it asks; where asking shows nothing (27.3), one click asks
+  and opens the pane; once Poltergeist is in the list, switched on or off,
+  macOS shows no dialog, and the button opens the pane (`PermissionStep`,
+  in Core).
 - Everything the app asks macOS about the permission is in
   `Permission.swift` (`rules.py`); what differs between macOS versions is
   decided in Core (`PermissionPane`).
