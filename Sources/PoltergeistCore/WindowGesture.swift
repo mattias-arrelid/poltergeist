@@ -284,17 +284,17 @@ extension WindowGesture {
   /// of `stored` (the preference value now) that `list` could not read, as
   /// it was. An edit in the window must not delete what the user wrote with
   /// `defaults write` and has yet to correct. A stored value that is not a
-  /// list at all is kept as one entry.
+  /// list at all was not read, whatever it holds — `list` shows the defaults
+  /// instead — so it is kept whole, as one entry.
   public static func preferenceValue(
     of gestures: [WindowGesture], keepingUnreadIn stored: Any?
   ) -> [Any] {
-    let entries: [Any] =
+    let unread: [Any] =
       switch stored {
       case nil: []
-      case let list as [Any]: list
+      case let list as [Any]: list.filter { WindowGesture(preferenceValue: $0) == nil }
       case let other?: [other]
       }
-    let unread = entries.filter { WindowGesture(preferenceValue: $0) == nil }
     return gestures.map(\.preferenceValue) + unread
   }
 
