@@ -203,6 +203,8 @@ struct AXWindow {
     /// macOS refused to say: Poltergeist may not control this application
     /// (`processID`, where it is known), or any.
     case notPermitted(processID: pid_t?)
+    /// The application whose window is there did not answer in time.
+    case noAnswer(processID: pid_t)
     case none
   }
 
@@ -250,18 +252,25 @@ struct AXWindow {
         break
       }
     }
-    for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID) {
+    // An application that did not answer is not asked again about its other
+    // windows here: each question would wait out the timeout once more.
+    var unanswered: pid_t?
+    for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
+    where candidate.processID != unanswered {
       switch accessibilityWindow(of: candidate) {
       case .success(let window?):
         return .window(window, .windowList)
       case .failure(.notPermitted):
         isRefused = true
         refusedProcessID = refusedProcessID ?? candidate.processID
+      case .failure(.noAnswer):
+        unanswered = unanswered ?? candidate.processID
       case .success(nil), .failure:
         continue
       }
     }
-    return isRefused ? .notPermitted(processID: refusedProcessID) : .none
+    if isRefused { return .notPermitted(processID: refusedProcessID) }
+    return unanswered.map { .noAnswer(processID: $0) } ?? .none
   }
 
   // MARK: Lookup

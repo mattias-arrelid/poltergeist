@@ -11,8 +11,8 @@ final class InspectorState {
     let id: Int
     let time: Date
     let text: String
-    /// Something that went wrong, such as a command that failed.
-    var isError = false
+    var level = LogLevel.info
+    var isError: Bool { level == .error }
   }
 
   /// Nothing below is updated while the window is closed.
@@ -71,9 +71,9 @@ final class InspectorState {
   /// while the window is open.
   func collectErrors() {
     let incoming = IncomingLines()
-    Trace.setSink { [weak self] text, isError in
+    Trace.setSink { [weak self] text, level in
       // The first line of a batch schedules the flush; the others join it.
-      guard incoming.add(text, isError: isError) else { return }
+      guard incoming.add(text, level: level) else { return }
       Task { @MainActor in
         try? await Task.sleep(for: Self.logFlushInterval)
         self?.append(incoming.takeAll())
@@ -161,12 +161,21 @@ final class InspectorState {
   var logText: String {
     let format = Date.FormatStyle().hour().minute().second().secondFraction(.fractional(3))
     return "Poltergeist \(BuildInfo.summary)\n"
-      + log.map { "\($0.time.formatted(format))  \($0.isError ? "ERROR  " : "")\($0.text)" }
+      + log.map { "\($0.time.formatted(format))  \(Self.marker($0.level))\($0.text)" }
       .joined(separator: "\n")
   }
 
-  func append(_ text: String, isError: Bool = false) {
-    append([IncomingLines.Line(time: Date(), text: text, isError: isError)])
+  /// How a copied line says it is not ordinary.
+  private static func marker(_ level: LogLevel) -> String {
+    switch level {
+    case .info: ""
+    case .warning: "WARNING  "
+    case .error: "ERROR  "
+    }
+  }
+
+  func append(_ text: String, level: LogLevel = .info) {
+    append([IncomingLines.Line(time: Date(), text: text, level: level)])
   }
 
   /// Adds lines to the log in one change, so the list is updated once.
@@ -174,9 +183,9 @@ final class InspectorState {
     guard !lines.isEmpty else { return }
     var log = log
     for line in lines {
-      log.append(LogLine(id: nextLineID, time: line.time, text: line.text, isError: line.isError))
+      log.append(LogLine(id: nextLineID, time: line.time, text: line.text, level: line.level))
       nextLineID += 1
-      if line.isError, !isVisible { unseenErrors += 1 }
+      if line.level == .error, !isVisible { unseenErrors += 1 }
     }
     if log.count > Self.maximumLogLines + Self.logSlack {
       log.removeFirst(log.count - Self.maximumLogLines)
@@ -191,16 +200,16 @@ final class IncomingLines: Sendable {
   struct Line: Sendable {
     let time: Date
     let text: String
-    let isError: Bool
+    let level: LogLevel
   }
 
   private let lines = Mutex<[Line]>([])
 
   /// - Returns: whether it is the first line waiting, which has to see to
   ///   the flush.
-  func add(_ text: String, isError: Bool) -> Bool {
+  func add(_ text: String, level: LogLevel) -> Bool {
     lines.withLock { lines in
-      lines.append(Line(time: Date(), text: text, isError: isError))
+      lines.append(Line(time: Date(), text: text, level: level))
       return lines.count == 1
     }
   }
@@ -330,6 +339,15 @@ private struct GestureFacts: View {
 }
 
 private struct LogPanel: View {
+  /// Red for what the user can fix, orange for what they cannot.
+  private static func color(_ level: LogLevel) -> AnyShapeStyle {
+    switch level {
+    case .info: AnyShapeStyle(.primary)
+    case .warning: AnyShapeStyle(.orange)
+    case .error: AnyShapeStyle(.red)
+    }
+  }
+
   @Bindable var state: InspectorState
 
   var body: some View {
@@ -345,7 +363,7 @@ private struct LogPanel: View {
             )
             .foregroundStyle(.secondary)
             Text(line.text).textSelection(.enabled)
-              .foregroundStyle(line.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+              .foregroundStyle(Self.color(line.level))
           }
           .font(.caption.monospaced())
           .id(line.id)
