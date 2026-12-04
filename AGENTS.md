@@ -235,9 +235,11 @@ import` in the one file that needs it.
   `com.apple.tcc.access.changed`, after every change to any permission,
   and every 2 s while a window is open (`SystemStatus.poll`), in case it
   does not come.
-  tccd's PostEvent entry is not asked: the Accessibility grant also allows
-  posting, and with no PostEvent entry tccd says no while
-  `CGPreflightPostEventAccess()` rightly says yes.
+  Posting events and Input Monitoring are asked of tccd too, as allowed by
+  the Accessibility grant or by an entry of their own: the grant covers
+  both, and with no entry of its own tccd says no to the service while
+  `CGPreflight…Access()` rightly says yes. Those two answer from a cache in
+  this process as well, and kept saying yes after the grant was revoked.
 - Never ask `AXIsProcessTrusted()` whether to make an Accessibility call:
   make it, and read its `AXError` (`AccessibilityFailure`, in Core). From
   macOS 27.3 the permission can cover some applications and not others, and
