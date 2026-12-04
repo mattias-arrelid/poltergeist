@@ -43,8 +43,10 @@ final class SettingsViewState {
   var hasRequestedAccess = false
 
   /// What the permission button does next; its title follows from this.
-  func permissionStep(isGranted: Bool) -> PermissionStep {
-    PermissionStep.next(isGranted: isGranted, hasAsked: hasRequestedAccess, pane: Permission.pane)
+  func permissionStep(isGranted: Bool, isListed: Bool?) -> PermissionStep {
+    PermissionStep.next(
+      isGranted: isGranted, isListed: isListed, hasAsked: hasRequestedAccess,
+      pane: Permission.pane)
   }
 
   func perform(_ step: PermissionStep) {
@@ -159,8 +161,11 @@ struct SettingsView: View {
       Section {
         permissionRow
         // Its own row, there only while it is needed: for when Poltergeist
-        // is not in the list, and asking macOS does not put it there.
-        if !status.isGranted, let application = Permission.applicationURL {
+        // is not in the list, and asking macOS does not put it there. Once
+        // it is listed, switched off, the switch is all there is to it.
+        if !status.isGranted, status.isListed != true,
+          let application = Permission.applicationURL
+        {
           dragIntoSettingsRow(application)
         }
       } footer: {
@@ -270,7 +275,7 @@ struct SettingsView: View {
     LabeledContent {
       // Always present: the row keeps its height, and once access is granted
       // it stays a shortcut to the right place in System Settings.
-      let step = state.permissionStep(isGranted: status.isGranted)
+      let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
       Button(step == .ask ? "Request Access…" : "Open System Settings") {
         state.perform(step)
       }

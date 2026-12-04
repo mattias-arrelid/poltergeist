@@ -38,7 +38,8 @@ func renderUI(to directory: String?) {
   // appears. (Only from the built app; a bare binary has no app to drag.)
   render(
     SettingsView(
-      settings: settings, state: SettingsViewState(), status: SystemStatus(isGranted: false),
+      settings: settings, state: SettingsViewState(),
+      status: SystemStatus(isGranted: false, isListed: false),
       showInspector: {}),
     to: "\(directory)/settings-permission-needed.png")
 

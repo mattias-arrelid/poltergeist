@@ -121,6 +121,29 @@ enum Permission {
     return check(service as CFString, ownAuditToken, nil)
   }
 
+  /// Whether Poltergeist is in the list in System Settings, switched on or
+  /// off; `nil` if tccd cannot be asked. macOS shows its dialog only while
+  /// it is not (`PermissionStep`): once it is, asking shows nothing, so the
+  /// button opens the pane instead.
+  ///
+  /// `TCCAccessPreflight` answers 2 while there is no entry, and 0 once
+  /// there is, switched on or off (measured by AltTab,
+  /// `lwouis/alt-tab-macos`, on macOS 27). Any other answer has not been
+  /// seen, and says nothing here.
+  static var isListed: Bool? {
+    guard let preflight = tccAccessPreflight else { return nil }
+    switch preflight(accessibilityService as CFString, nil) {
+    case preflightNoEntry: return false
+    case preflightEntry: return true
+    default: return nil
+    }
+  }
+
+  /// `TCCAccessPreflight`'s answers, as measured; TCC.framework declares no
+  /// names for them.
+  private static let preflightEntry: Int32 = 0
+  private static let preflightNoEntry: Int32 = 2
+
   /// The app, to be dragged into the list in System Settings, which adds it
   /// as + would. `nil` for a bare binary, as Xcode runs it: there is no app
   /// to add, and the list only takes apps.
@@ -133,10 +156,11 @@ enum Permission {
   //
   // No public API says whether a permission is granted now: the public
   // checks above answer from caches. `TCCAccessCheckAuditToken` asks tccd
-  // each time (about 10 ms). It is private, exported by TCC.framework since
-  // macOS 10.11 at least, and used by AltTab for the same reason. It is
-  // looked up at run time, not linked, so that if it is ever gone the app
-  // starts as before and falls back on the public checks.
+  // each time (about 5 ms), and `TCCAccessPreflight` whether there is an
+  // entry at all. They are private, exported by TCC.framework since macOS
+  // 10.11 at least, and used by AltTab for the same reasons. They are
+  // looked up at run time, not linked, so that if they are ever gone the
+  // app starts as before and falls back on the public checks.
 
   /// tccd's names for the services. The SDK does not declare them.
   private static let accessibilityService = "kTCCServiceAccessibility"
@@ -150,6 +174,7 @@ enum Permission {
   /// Where the function lives. The SDK has no constant for the path.
   private static let tccFrameworkPath = "/System/Library/PrivateFrameworks/TCC.framework/TCC"
   private static let tccAccessCheckSymbol = "TCCAccessCheckAuditToken"
+  private static let tccAccessPreflightSymbol = "TCCAccessPreflight"
 
   /// `Boolean TCCAccessCheckAuditToken(CFStringRef service,
   /// audit_token_t token, CFDictionaryRef options)`, a C function: called
@@ -161,6 +186,18 @@ enum Permission {
       let symbol = dlsym(framework, tccAccessCheckSymbol)
     else { return nil }
     return unsafeBitCast(symbol, to: TCCAccessCheck.self)
+  }()
+
+  /// `int TCCAccessPreflight(CFStringRef service, CFDictionaryRef
+  /// options)`, for this process: whether it has an entry in `service`'s
+  /// list (see `isListed`). Called with C's calling convention.
+  private typealias TCCAccessPreflight = @convention(c) (CFString, CFDictionary?) -> Int32
+
+  private static let tccAccessPreflight: TCCAccessPreflight? = {
+    guard let framework = dlopen(tccFrameworkPath, RTLD_LAZY),
+      let symbol = dlsym(framework, tccAccessPreflightSymbol)
+    else { return nil }
+    return unsafeBitCast(symbol, to: TCCAccessPreflight.self)
   }()
 
   /// This process's audit token: how tccd tells who is asking.
