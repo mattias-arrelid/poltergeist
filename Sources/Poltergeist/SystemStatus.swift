@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import ServiceManagement
+import Synchronization
 
 /// Facts about the system that the windows show: the permission (and
 /// whether it covers posting events), the macOS window dragging setting, and
@@ -63,6 +64,7 @@ final class SystemStatus {
 
   private func refreshPermission() {
     let granted = Permission.isGranted
+    Permission.lastKnownGranted.store(granted, ordering: .relaxed)
     if granted != isGranted { isGranted = granted }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
