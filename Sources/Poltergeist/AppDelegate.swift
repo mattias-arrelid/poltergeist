@@ -34,6 +34,7 @@ enum Services {
   static let statusItem = StatusItemController(
     settings: settings,
     inspector: inspectorState,
+    status: status,
     showSettings: { settingsWindow.show() },
     showInspector: { inspectorWindow.show() },
     menuVisibilityChanged: { gestures.setSuspended($0) })

@@ -186,12 +186,14 @@ final class WindowDriver: Sendable {
           (window, info) = (found, described)
         case .failure(let failure):
           let label = Self.applicationLabel(found.processID)
-          trace("\(name): ignored, the \(label) window could not be read because \(failure.reason)")
+          let line =
+            "\(name): ignored, the \(label) window could not be read because \(failure.reason)"
+          if failure == .notPermitted { reportRefusal(line) } else { trace(line) }
           return nil
         }
       case .notPermitted(let processID):
         let whose = processID.map { "the \(Self.applicationLabel($0)) window" } ?? "the window"
-        trace(
+        reportRefusal(
           "\(name): ignored, \(whose) under the pointer cannot be reached because "
             + AccessibilityFailure.notPermitted.reason)
         return nil
@@ -346,8 +348,16 @@ final class WindowDriver: Sendable {
     session.hasReportedFailure = true
     let label = session.info.applicationName ?? "pid \(session.info.processID)"
     let verb = session.gesture.operation == .move ? "move" : "resize"
-    trace(
-      "\(session.gesture.label): could not \(verb) the \(label) window because \(failure.reason)")
+    let line =
+      "\(session.gesture.label): could not \(verb) the \(label) window because \(failure.reason)"
+    if failure == .notPermitted { reportRefusal(line) } else { trace(line) }
+  }
+
+  /// A refusal for want of the permission: logged as an error, every time,
+  /// saying where to allow Poltergeist. Other failures (a window that cannot
+  /// be moved, an app that did not answer) are only logged.
+  private func reportRefusal(_ line: String) {
+    traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
   }
 
   private static func applicationLabel(_ processID: pid_t) -> String {
