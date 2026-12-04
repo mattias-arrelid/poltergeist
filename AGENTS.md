@@ -219,7 +219,9 @@ import` in the one file that needs it.
   before tccd has written the change, and `tccutil reset` not at all: it
   said yes for a whole run in which every call was refused. The status is
   re-read when tccd posts the undocumented Darwin notification
-  `com.apple.tcc.access.changed`, after every change to any permission.
+  `com.apple.tcc.access.changed`, after every change to any permission,
+  and every 2 s while a window is open (`SystemStatus.poll`), in case it
+  does not come.
   tccd's PostEvent entry is not asked: the Accessibility grant also allows
   posting, and with no PostEvent entry tccd says no while
   `CGPreflightPostEventAccess()` rightly says yes.
