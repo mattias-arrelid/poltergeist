@@ -162,11 +162,13 @@ In the change itself:
 Once it is open:
 
 - **A title in [Conventional Commit](https://www.conventionalcommits.org/)
-  form** (`fix: ...`). The commits land on `main` by rebase, as they are, so
-  their messages follow the same form.
+  form** (`fix: ...`). A pull request lands on `main` either squashed into
+  one commit, which takes this title, or rebased with its commits as they
+  are, so every commit message follows the same form too.
 - **New commits rather than force-pushes** while it is being reviewed: the
-  reviewer sees what changed since last time. The commits may be tidied into
-  fewer before it lands. A draft is yours to rewrite as you like.
+  reviewer sees what changed since last time. Commits that only fix review
+  comments never reach `main`: they are squashed away as the pull request
+  lands. A draft is yours to rewrite as you like.
 - **"Allow edits by maintainers" left on.** Small changes may be pushed to
   your branch before it lands, which saves you a round trip.
 
