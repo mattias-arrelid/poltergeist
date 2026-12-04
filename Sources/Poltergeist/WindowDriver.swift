@@ -30,12 +30,15 @@ final class WindowDriver: Sendable {
     case session(SessionSnapshot?)
     /// Answer to `probe(at:)`.
     case probed(WindowInfo?)
-    /// A gesture that began found nothing it could act on.
-    case noWindow(WindowGesture)
+    /// A gesture that began found nothing it could act on: the `run` it was
+    /// begun with (`GestureEngine.run`).
+    case noWindow(WindowGesture, run: Int)
   }
 
   // AXUIElement is not Sendable; sessions never leave `queue`.
   private struct Session: @unchecked Sendable {
+    /// Which `begin` made it (`Pending.generation`).
+    let generation: Int
     let window: any TargetWindow
     let info: WindowInfo
     let gesture: WindowGesture
@@ -63,9 +66,24 @@ final class WindowDriver: Sendable {
     let info: WindowInfo
   }
 
+  /// The latest pointer, and which gesture it is for.
+  ///
+  /// `generation` counts `begin` and `end` calls, as they are made. A pointer
+  /// is applied only to the session of its own generation: an update already
+  /// scheduled when the keys changed runs on the queue before the old
+  /// session's end, and would otherwise move its window by the new gesture's
+  /// pointer.
   private struct Pending {
     var pointer: CGPoint?
+    var generation = 0
     var isScheduled = false
+
+    /// A gesture begins or ends: no pointer so far belongs to what comes next.
+    mutating func nextGeneration() -> Int {
+      pointer = nil
+      generation += 1
+      return generation
+    }
   }
 
   private let queue = DispatchQueue(
@@ -94,14 +112,16 @@ final class WindowDriver: Sendable {
   ///   - onSameWindow: the gesture begins in the middle of a flight: act on
   ///     the window the flight already has, not on whatever is under the
   ///     pointer now. Mid-resize the pointer can be well outside the window.
+  ///   - run: handed back with `.noWindow`.
   func begin(
-    _ gesture: WindowGesture, at pointer: CGPoint, own: OwnWindow? = nil,
+    _ gesture: WindowGesture, run: Int, at pointer: CGPoint, own: OwnWindow? = nil,
     onSameWindow: Bool = false
   ) {
-    pending.withLock { $0.pointer = nil }
+    let generation = pending.withLock { $0.nextGeneration() }
     queue.async {
       let previous = onSameWindow ? self.flight.withLock { $0 } : nil
-      let new = self.makeSession(gesture, at: pointer, own: own, continuing: previous)
+      let new = self.makeSession(
+        gesture, generation: generation, at: pointer, own: own, continuing: previous)
       if let new {
         self.flight.withLock { $0 = Flight(window: new.window, info: new.info) }
       } else if !onSameWindow {
@@ -111,7 +131,7 @@ final class WindowDriver: Sendable {
       if let new {
         self.observer(.session(new.snapshot(pointer: pointer, actual: new.startFrame)))
       } else {
-        self.observer(.noWindow(gesture))
+        self.observer(.noWindow(gesture, run: run))
       }
     }
   }
@@ -132,14 +152,14 @@ final class WindowDriver: Sendable {
   /// Ends the gesture. Every `begin` that found a window is matched by
   /// exactly one end signal — so the end commands run whenever the begin ones did.
   func end() {
-    pending.withLock { $0.pointer = nil }
+    _ = pending.withLock { $0.nextGeneration() }
     queue.async { self.finish() }
   }
 
   /// Like `end()`, but returns only once the end signal and command are done.
   /// For app termination.
   func endAndWait() {
-    pending.withLock { $0.pointer = nil }
+    _ = pending.withLock { $0.nextGeneration() }
     queue.sync { self.finish() }
   }
 
@@ -157,7 +177,8 @@ final class WindowDriver: Sendable {
   // MARK: - On the queue
 
   private func makeSession(
-    _ gesture: WindowGesture, at pointer: CGPoint, own: OwnWindow?, continuing previous: Flight?
+    _ gesture: WindowGesture, generation: Int, at pointer: CGPoint, own: OwnWindow?,
+    continuing previous: Flight?
   ) -> Session? {
     let name = gesture.label
     let window: any TargetWindow
@@ -266,7 +287,8 @@ final class WindowDriver: Sendable {
       ? .nearest(to: pointer, in: startFrame)
       : .bottomRight
     return Session(
-      window: window, info: info, gesture: gesture, startFrame: startFrame, startPointer: pointer,
+      generation: generation, window: window, info: info, gesture: gesture, startFrame: startFrame,
+      startPointer: pointer,
       corner: corner, lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
   }
 
@@ -282,12 +304,16 @@ final class WindowDriver: Sendable {
   }
 
   private func applyLatest() {
+    let session = session.withLock { $0 }
     let pointer = pending.withLock { pending -> CGPoint? in
       pending.isScheduled = false
+      // A pointer for a gesture whose session is not made yet stays, for the
+      // next update to apply.
+      guard pending.generation == session?.generation else { return nil }
       defer { pending.pointer = nil }
       return pending.pointer
     }
-    guard let pointer, var session = session.withLock({ $0 }) else { return }
+    guard let pointer, var session else { return }
     let translation = CGVector(
       dx: pointer.x - session.startPointer.x, dy: pointer.y - session.startPointer.y)
     let window = session.window

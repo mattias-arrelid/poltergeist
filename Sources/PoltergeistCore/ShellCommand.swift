@@ -37,9 +37,16 @@ public enum ShellCommand {
   /// before SIGKILL.
   static let killGrace: Duration = .milliseconds(500)
 
-  public static func run(_ command: String, environment: [String: String], timeout: TimeInterval)
-    -> Result
-  {
+  /// How often a shell that cannot be watched is looked at instead.
+  static let pollInterval: Duration = .milliseconds(10)
+
+  /// - Parameter watching: false to look at the shell every `pollInterval`
+  ///   rather than be told when it exits, as when it cannot be watched. For
+  ///   tests.
+  public static func run(
+    _ command: String, environment: [String: String], timeout: TimeInterval,
+    watching: Bool = true
+  ) -> Result {
     let started = ContinuousClock.now
     func result(_ outcome: Result.Outcome, _ output: [UInt8] = []) -> Result {
       let elapsed = (ContinuousClock.now - started).components
@@ -64,12 +71,21 @@ public enum ShellCommand {
       return result(.couldNotRun(String(cString: strerror(spawnError))))
     }
 
-    let queue = kqueue()
+    var status: Int32 = 0
+    var isCollected = false
+    /// Whether the shell has exited; collects it if it has.
+    func collect() -> Bool {
+      isCollected = isCollected || waitpid(pid, &status, WNOHANG) == pid
+      return isCollected
+    }
+
+    let queue = watching ? kqueue() : -1
     defer { if queue >= 0 { close(queue) } }
-    // If the process cannot be watched it is already gone (and waits to be
-    // collected below).
-    var exited = !watch(queue, UInt(pid), EVFILT_PROC, NOTE_EXIT)
-    _ = watch(queue, UInt(readEnd), EVFILT_READ)
+    // Told when the shell exits, or else looking every `pollInterval`: if
+    // there is no kqueue to be told with, or the shell is already gone.
+    let isWatched = queue >= 0 && watch(queue, UInt(pid), EVFILT_PROC, NOTE_EXIT)
+    if isWatched { _ = watch(queue, UInt(readEnd), EVFILT_READ) }
+    var exited = !isWatched && collect()
     var output: [UInt8] = []
 
     /// Reads stderr until the shell exits. False if `deadline` came first.
@@ -77,6 +93,14 @@ public enum ShellCommand {
       while !exited {
         let remaining = deadline - .now
         guard remaining > .zero else { return false }
+        guard isWatched else {
+          _ = drain(readEnd, into: &output)
+          let (seconds, attoseconds) = min(remaining, pollInterval).components
+          var pause = timespec(tv_sec: Int(seconds), tv_nsec: Int(attoseconds / 1_000_000_000))
+          nanosleep(&pause, nil)
+          exited = collect()
+          continue
+        }
         switch nextEvent(queue, within: remaining) {
         case .some(Int16(EVFILT_PROC)):
           exited = true
@@ -97,8 +121,8 @@ public enum ShellCommand {
       _ = waitForExit(until: .now + killGrace)
       kill(-pid, SIGKILL)
     }
-    var status: Int32 = 0
-    while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+    // Exited by now: either the shell did, or it was killed.
+    if !isCollected { while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
     _ = drain(readEnd, into: &output)
 
     if timedOut { return result(.timedOut, output) }
