@@ -40,7 +40,7 @@ func renderUI(to directory: String?) {
     HStack(spacing: 24) {
       ForEach([false, true], id: \.self) { hasErrors in
         ForEach([1.0, 0.35], id: \.self) { opacity in
-          if let icon = StatusItemController.icon(hasErrors: hasErrors) {
+          if let icon = StatusItemController.icon(warning: hasErrors ? "new errors" : nil) {
             // Drawn by AppKit at its own size, as the menu bar draws it, and
             // only then enlarged: a symbol asked to draw itself larger fills
             // the space, and would look bigger here than it is next to the

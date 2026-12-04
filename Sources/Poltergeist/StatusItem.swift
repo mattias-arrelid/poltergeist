@@ -13,6 +13,7 @@ import Observation
 final class StatusItemController: NSObject, NSMenuDelegate {
   private let settings: AppSettings
   private let inspector: InspectorState
+  private let status: SystemStatus
   private let showSettings: () -> Void
   private let showInspector: () -> Void
   /// Called with `true` when the menu opens and `false` when it has closed.
@@ -21,15 +22,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   private let menu = NSMenu()
   private var enabledItem: NSMenuItem?
   private var inspectorItem: NSMenuItem?
+  /// First in the menu while the permission is missing, with its separator.
+  private var permissionItems: [NSMenuItem] = []
   private var visibilityObservation: NSKeyValueObservation?
   private var clickMonitor: Any?
 
   init(
-    settings: AppSettings, inspector: InspectorState, showSettings: @escaping () -> Void,
+    settings: AppSettings, inspector: InspectorState, status: SystemStatus,
+    showSettings: @escaping () -> Void,
     showInspector: @escaping () -> Void, menuVisibilityChanged: @escaping (Bool) -> Void
   ) {
     self.settings = settings
     self.inspector = inspector
+    self.status = status
     self.showSettings = showSettings
     self.showInspector = showInspector
     self.menuVisibilityChanged = menuVisibilityChanged
@@ -96,6 +101,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
   private func buildMenu() {
     menu.delegate = self
+    let permission = NSMenuItem(
+      title: "Permission Needed — Open Settings…", action: #selector(openSettings),
+      keyEquivalent: "")
+    permission.target = self
+    permissionItems = [permission, .separator()]
+    permissionItems.forEach(menu.addItem)
     let enabled = NSMenuItem(
       title: "Temporarily Disable Gestures", action: #selector(toggleEnabled), keyEquivalent: "")
     enabled.target = self
@@ -122,6 +133,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
+    for item in permissionItems { item.isHidden = status.isGranted }
     enabledItem?.state = settings.enabled ? .off : .on
     // The way to what the icon is warning about.
     let errors = inspector.unseenErrors
@@ -140,27 +152,32 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   // MARK: State
 
   /// Reflects the state in the icon: dimmed while gestures are off, and with
-  /// a warning sign while the inspector holds errors nobody has looked at.
-  /// The two are independent: dimming is the button's, the sign the image's.
+  /// a warning sign while the permission is missing or the inspector holds
+  /// errors nobody has looked at. Dimming is the button's, the sign the
+  /// image's.
   private func update() {
     if item.isVisible != settings.showMenuBarIcon { item.isVisible = settings.showMenuBarIcon }
+    let needsPermission = !status.isGranted
     let hasErrors = inspector.unseenErrors > 0
-    item.button?.image = Self.icon(hasErrors: hasErrors)
+    item.button?.image = Self.icon(
+      warning: needsPermission ? "permission needed" : hasErrors ? "new errors" : nil)
     item.button?.appearsDisabled = !settings.enabled
     item.button?.toolTip =
       (settings.enabled ? "Poltergeist" : "Poltergeist — gestures are disabled")
       + "\n⌥-click to \(settings.enabled ? "disable" : "enable") gestures"
-      + (hasErrors ? "\nA command failed — see the inspector" : "")
+      + (needsPermission ? "\nPermission needed — see Settings" : "")
+      + (hasErrors ? "\nNew errors — see the inspector" : "")
   }
 
   /// The menu bar icon: the window symbol, with a warning sign over its
-  /// corner when there are errors. The system has no such symbol, so the two
-  /// are drawn together here. A template image, so the menu bar colours it.
-  static func icon(hasErrors: Bool) -> NSImage? {
-    let description = hasErrors ? "Poltergeist — a command failed" : "Poltergeist"
+  /// corner when there is a `warning`, which VoiceOver reads with the name.
+  /// The system has no such symbol, so the two are drawn together here. A
+  /// template image, so the menu bar colours it.
+  static func icon(warning: String?) -> NSImage? {
+    let description = warning.map { "Poltergeist — \($0)" } ?? "Poltergeist"
     let window = NSImage(
       systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: description)
-    guard hasErrors else { return window }
+    guard warning != nil else { return window }
     // The window is drawn at the size it has without the sign, so it does not
     // change when the sign comes and goes.
     guard
@@ -198,6 +215,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
       _ = settings.enabled
       _ = settings.showMenuBarIcon
       _ = inspector.unseenErrors
+      _ = status.isGranted
     } onChange: { [weak self] in
       Task { @MainActor in
         self?.update()
