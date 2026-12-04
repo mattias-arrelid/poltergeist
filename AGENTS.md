@@ -266,9 +266,12 @@ import` in the one file that needs it.
   is frontmost under the pointer, so it cannot click an app. The one window
   looked past is VoiceOver's cursor overlay: above the shield, over every
   screen, and transparent to presses. Only a VoiceOver window covering the
-  whole shield window counts as that; its caption panel and menus do not. The release is
-  always posted. Our synthetic events carry a tag and are ignored by our own
-  monitors.
+  whole shield window counts as that; its caption panel and menus do not.
+  The release is always posted. A virtual press is only for a gesture that
+  has a window: when the driver finds none, it says so
+  (`WindowDriver.Event.noWindow`), and the engine drops the press, posted or
+  not (`foundNoWindow`). Our synthetic events carry a tag and are ignored by
+  our own monitors.
 - A real press takes precedence over a virtual one: pressing during a
   virtual-press gesture hands over to the press-and-hold gesture on the same
   keys, or ends the gesture if there is none. All of what is known about the
