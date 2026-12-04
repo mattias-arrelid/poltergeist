@@ -26,6 +26,13 @@ carries the toolchain workarounds below. Commit only after `check` exits 0,
 and chain steps with `&&`, never `;`. Commit messages follow Conventional
 Commits.
 
+A rule a tool can check is checked by one, not only written down here:
+`check` runs swift-format (`.swift-format`, which also forbids force
+unwraps, force casts and `try!`) and `scripts/rules.py`, the project's own
+rules as patterns, with tests in `scripts/test_rules.py`. This file says
+why. When a new rule can be told from the text of a line, add it to
+`rules.py` as well.
+
 ## Layout
 
 - `Sources/PoltergeistCore` — pure, unit-tested logic. Core makes no system
@@ -51,8 +58,8 @@ Commits.
   (notification + commands). `Services` in `AppDelegate.swift` wires the
   long-lived objects together. `Permission` asks macOS about the permission
   and opens System Settings.
-- `Sources/AXPrivate` — a C header: the declaration of the one private
-  function the app calls. The empty `AXPrivate.c` next to it is there because
+- `Sources/AXPrivate` — a C header: the declaration of the private
+  Accessibility function the app calls (`_AXUIElementGetWindow`). The empty `AXPrivate.c` next to it is there because
   SwiftPM does not build a target without a source file.
 - `Tests/PoltergeistCoreTests` — one file per source file or topic.
 - `Tests/PoltergeistTests` — the little the app module decides without a
@@ -81,9 +88,11 @@ Commits.
   Settings shows, which macOS has renamed (`PermissionPane`, in Core):
   Device Control and Data Access on 27.0 to 27.2, System & App Protection
   Override from 27.3. Copy never sends the user to "Accessibility".
-- The UI calls `nativeMove` "macOS built-in move". The wording the windows
-  use lives in `DisplayNames.swift`, out of the views and tested; logs and command line output use the
-  preference spellings (`WindowGesture.label`).
+- The UI calls `nativeMove` "macOS built-in move". Names and sentences the
+  windows build from a gesture or the system's state (titles, summaries,
+  captions, the inspector's values) live in `DisplayNames.swift`, out of the
+  views and tested; fixed labels stay in the views. Logs and command line
+  output use the preference spellings (`WindowGesture.label`).
 - `trace()` is the app's one log. It goes to the inspector while that is
   open, to stderr with `POLTERGEIST_DEBUG=1`, and to the macOS unified log
   while the inspector's **System log** switch is on. That switch is off at
@@ -243,8 +252,8 @@ import` in the one file that needs it.
   in `endAndWait`.
 - An application that does not answer must not hold a gesture up. Every
   Accessibility call has the 0.5 s timeout, set once for the process on the
-  system-wide element (`AXWindow.limitMessaging`); a window is described in
-  one round trip; and once a call goes unanswered, the rest of that update is
+  system-wide element (`AXWindow.limitMessaging`); a window's frame, title
+  and full screen state are read in one round trip; and once a call goes unanswered, the rest of that update is
   skipped and the application left alone for 250 ms. The unanswered pointer
   is asked for again after that, unless a newer one came: it may be the
   gesture's last. The quiet holds up only its own gesture's updates.

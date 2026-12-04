@@ -4,7 +4,7 @@ import CoreGraphics
 ///
 /// All geometry in this module uses the Accessibility coordinate space:
 /// origin at the top-left of the primary display, y growing downwards.
-public enum Corner: String, Sendable, CaseIterable {
+public enum Corner: Sendable, CaseIterable {
   case topLeft, topRight, bottomLeft, bottomRight
 
   /// The corner of `frame` closest to `point`.
@@ -44,8 +44,7 @@ public enum ResizeGeometry {
     from start: CGRect,
     dragging corner: Corner,
     by translation: CGVector,
-    mode: ResizeMode = .free,
-    minimumSize: CGSize = ResizeGeometry.minimumSize
+    mode: ResizeMode = .free
   ) -> CGRect {
     // How far the dragged corner moved *outwards* on each axis.
     let outwards = CGSize(
@@ -56,14 +55,14 @@ public enum ResizeGeometry {
     switch mode {
     case .free:
       size = CGSize(
-        width: max(minimumSize.width, start.width + outwards.width),
-        height: max(minimumSize.height, start.height + outwards.height)
+        width: max(Self.minimumSize.width, start.width + outwards.width),
+        height: max(Self.minimumSize.height, start.height + outwards.height)
       )
     case .symmetric:
       // The opposite corner mirrors the dragged one, so the size changes twice as fast.
       size = CGSize(
-        width: max(minimumSize.width, start.width + 2 * outwards.width),
-        height: max(minimumSize.height, start.height + 2 * outwards.height)
+        width: max(Self.minimumSize.width, start.width + 2 * outwards.width),
+        height: max(Self.minimumSize.height, start.height + 2 * outwards.height)
       )
     case .aspectRatio:
       guard start.width > 0, start.height > 0 else { return start }
@@ -76,7 +75,8 @@ public enum ResizeGeometry {
       let diagonalSquared = start.width * start.width + start.height * start.height
       let along = outwards.width * start.width + outwards.height * start.height
       let requested = 1 + along / diagonalSquared
-      let smallest = max(minimumSize.width / start.width, minimumSize.height / start.height)
+      let smallest = max(
+        Self.minimumSize.width / start.width, Self.minimumSize.height / start.height)
       let scale = max(requested, smallest)
       size = CGSize(width: start.width * scale, height: start.height * scale)
     }

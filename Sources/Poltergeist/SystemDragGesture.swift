@@ -36,7 +36,8 @@ enum SystemDragGesture {
   /// Turning it off removes the key rather than writing `false`, leaving the
   /// global domain as macOS ships it. Applications read the setting when they
   /// start, so a change applies to applications opened afterwards.
-  @discardableResult
+  ///
+  /// - Returns: whether the change was written.
   static func set(_ enabled: Bool) -> Bool {
     CFPreferencesSetValue(
       key as CFString, enabled ? kCFBooleanTrue : nil, kCFPreferencesAnyApplication,
