@@ -315,6 +315,10 @@ import` in the one file that needs it.
   screen. It is up while the keys of a press-and-hold gesture are held (the
   press can come at any moment) and while any gesture with a press runs. The
   press — real or virtual — lands on it. There is no event tap.
+- The virtual press is never posted while tccd says the permission is
+  missing: posting an event then puts up macOS's "would like to control this
+  Mac" dialog and adds Poltergeist to the list. The press waits, and is
+  dropped when the window lookup is refused.
 - The virtual press is posted only once the window list confirms the shield
   is frontmost under the pointer, so it cannot click an app. It is tried at
   the gesture's begin, then on each tick (not on every event too: each try

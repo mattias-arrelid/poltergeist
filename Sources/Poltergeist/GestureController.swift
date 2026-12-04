@@ -38,6 +38,9 @@ final class GestureController {
   /// How long a virtual press waits before the log says what is in its way.
   /// A tick or two is usual: the shield has just been ordered front.
   private static let pressWaitWorthLogging: Duration = .milliseconds(100)
+  /// The run whose virtual press was held back for want of the permission,
+  /// so that it is logged once.
+  private var pressHeldBack: Int?
 
   /// For the detailed log: what was last logged, so only changes are.
   private var lastLoggedEventType: NSEvent.EventType?
@@ -213,6 +216,18 @@ final class GestureController {
       case .lowerShield:
         lowerShield()
       case .tryVirtualPress:
+        // Not while tccd says the permission is missing: posting an event
+        // then makes macOS put up its "would like to control this Mac"
+        // dialog and add Poltergeist to the list, switched off (macOS
+        // 27.2.1). The press waits; the window lookup is refused as well,
+        // and the engine drops the press (`foundNoWindow`).
+        guard Permission.lastKnownGranted.load(ordering: .relaxed) else {
+          if pressHeldBack != engine.run {
+            pressHeldBack = engine.run
+            trace("virtual press not posted: Poltergeist does not have the permission")
+          }
+          continue
+        }
         // Only once the system confirms the shield is what lies under the
         // pointer, so the press cannot click anything else.
         guard shield.isFrontmost(at: pointer) else {
