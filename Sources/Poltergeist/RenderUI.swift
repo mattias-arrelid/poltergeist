@@ -100,7 +100,10 @@ func renderUI(to directory: String?) {
   inspector.append(
     "$ notify-resize\n  exit 127 in 4 ms\n  sh: notify-resize: command not found\n"
       + "  on begin of \(gesture.label)",
-    isError: true)
+    level: .error)
+  inspector.append(
+    "\(gesture.label): could not resize the TextEdit window because it did not answer in time",
+    level: .warning)
   render(
     InspectorView(state: inspector, status: status, settingsReport: { "" }),
     to: "\(directory)/inspector.png")
