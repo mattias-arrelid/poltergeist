@@ -21,10 +21,14 @@ uv run scripts/dev.py icon           # rasterise AppIcon.svg into AppIcon.icns
 uv run scripts/dev.py setup-signing  # create the signing identity (bundle does it too)
 ```
 
-Commit only after `check` exits 0, and chain steps with `&&`, never `;`.
+Go through `dev.py` rather than bare `swift build` / `swift test`: it
+carries the toolchain workarounds below. Commit only after `check` exits 0,
+and chain steps with `&&`, never `;`.
 
 A rule a tool can check is checked by one, and its reason is in the message
-it fails with, not here:
+it fails with, not here. The tools are the repository's own, which every
+person and every agent goes through — `dev.py`, git hooks, CI — never one
+agent's configuration:
 - `check` runs swift-format (`.swift-format`: also no force unwraps, force
   casts or `try!`) and `scripts/rules.py`, the project's own rules as
   patterns (tests in `scripts/test_rules.py`). When a new rule can be told
@@ -33,8 +37,6 @@ it fails with, not here:
   fast half of `check` before a commit, and a Conventional Commit message.
   CI checks the pull request's title the same way, as it becomes the commit
   on `main`.
-- Claude Code runs `scripts/claude_hook.py` before a shell command
-  (`.claude/settings.json`), and refuses a bare `swift build` / `swift test`.
 
 ## Layout
 
