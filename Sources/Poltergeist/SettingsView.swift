@@ -159,6 +159,11 @@ struct SettingsView: View {
     Form {
       Section {
         permissionRow
+        // Its own row, there only while it is needed: for when Poltergeist
+        // is not in the list, and asking macOS does not put it there.
+        if !status.isGranted, let application = Permission.applicationURL {
+          dragIntoSettingsRow(application)
+        }
       } footer: {
         Text(Permission.pane.explanation)
       }
@@ -278,6 +283,23 @@ struct SettingsView: View {
         Label("Permission needed", systemImage: "exclamationmark.triangle.fill")
           .foregroundStyle(.orange)
       }
+    }
+  }
+
+  /// The app's icon, to be dragged into the list in System Settings. It is
+  /// dragged as the app itself, a file URL, which the list takes as + does.
+  ///
+  /// The icon is the label's own icon, so the system centres the text on it;
+  /// as the content of a labelled row, the label sat at the icon's top.
+  private func dragIntoSettingsRow(_ application: URL) -> some View {
+    Label {
+      Text("Not in the list? Drag Poltergeist into it.")
+    } icon: {
+      Image(nsImage: NSWorkspace.shared.icon(forFile: application.path))
+        .onDrag { NSItemProvider(object: application as NSURL) }
+        .help("Drag into the list in System Settings")
+        .accessibilityLabel("Poltergeist")
+        .accessibilityHint("Drag into the list in System Settings")
     }
   }
 }
