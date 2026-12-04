@@ -5,8 +5,8 @@ import ServiceManagement
 /// Facts about the system that the windows show: the permission (and
 /// whether it covers posting events), the macOS window dragging setting, and
 /// the login item. The permission is re-read whenever tccd says a permission
-/// changed, so it is current with no window open; everything is also polled
-/// while a window is open, as the other two cannot be observed.
+/// changed, so it is current with no window open. The other two cannot be
+/// observed, and are polled while a window is open.
 @MainActor
 @Observable
 final class SystemStatus {
@@ -15,38 +15,39 @@ final class SystemStatus {
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
-  /// For `--render-ui`: a status that reports the permission as missing,
-  /// so the rows shown only then can be looked at.
-  static func withoutPermission() -> SystemStatus {
-    let status = SystemStatus()
-    status.isGranted = false
-    return status
-  }
-
-  @ObservationIgnored private var openWindows = 0
   @ObservationIgnored private var timer: Timer?
+
+  /// How often what cannot be observed is read while a window is open.
+  private static let pollInterval: TimeInterval = 2
 
   init() {
     Permission.observeChanges { [weak self] in self?.refreshPermission() }
   }
 
-  /// Call when one of the app's windows opens or closes.
-  func window(isOpen: Bool) {
-    openWindows = max(0, openWindows + (isOpen ? 1 : -1))
+  /// For `--render-ui`: the permission as given, whatever tccd says, so the
+  /// rows shown only without it can be looked at.
+  init(isGranted: Bool) {
+    self.isGranted = isGranted
+  }
+
+  /// Call when the first of the app's windows opens and when the last one
+  /// closes.
+  func setWindowsOpen(_ isOpen: Bool) {
     timer?.invalidate()
     timer = nil
-    guard openWindows > 0 else { return }
-    refresh()
-    let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.refresh() }
+    guard isOpen else { return }
+    refreshPermission()
+    poll()
+    let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.poll() }
     }
     RunLoop.main.add(timer, forMode: .common)
     self.timer = timer
   }
 
-  /// Assigns only what changed, so views are not redrawn for nothing.
-  func refresh() {
-    refreshPermission()
+  /// Reads what cannot be observed. Assigns only what changed, so views are
+  /// not redrawn for nothing.
+  private func poll() {
     // Also picks up `defaults write -g ...` done elsewhere.
     let drag = SystemDragGesture.state
     if drag != systemDrag { systemDrag = drag }
@@ -63,12 +64,12 @@ final class SystemStatus {
 
   func setSystemDrag(_ enabled: Bool) {
     SystemDragGesture.set(enabled)
-    refresh()
+    poll()
   }
 
   /// - Returns: what went wrong, if anything did.
   func setLaunchesAtLogin(_ enable: Bool) -> String? {
-    defer { refresh() }
+    defer { poll() }
     do {
       if enable {
         try SMAppService.mainApp.register()

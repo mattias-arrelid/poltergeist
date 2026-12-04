@@ -39,9 +39,17 @@ enum Services {
     showInspector: { inspectorWindow.show() },
     menuVisibilityChanged: { gestures.setSuspended($0) })
 
+  /// The app's windows that are open, by name.
+  private static var openWindows: Set<String> = []
+
+  /// Call when a window is about to be shown, and when it closes.
   private static func window(_ name: String, isOpen: Bool) {
-    status.window(isOpen: isOpen)
-    dockPresence.window(name, isOpen: isOpen)
+    let wereOpen = !openWindows.isEmpty
+    if isOpen { openWindows.insert(name) } else { openWindows.remove(name) }
+    let areOpen = !openWindows.isEmpty
+    guard areOpen != wereOpen else { return }
+    status.setWindowsOpen(areOpen)
+    dockPresence.setWindowsOpen(areOpen)
   }
 }
 
@@ -57,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     _ = Services.statusItem
     // No permission prompt here: the settings window explains what is needed
     // and has the button that leads to it.
-    if !Permission.isGranted {
+    if !Services.status.isGranted {
       Services.settingsWindow.show()
     }
     // Route `kill` / `pkill` through the normal quit path, so a gesture in

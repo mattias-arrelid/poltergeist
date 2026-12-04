@@ -77,24 +77,38 @@ final class AppSettings {
 
   /// Re-reads everything from preferences. Assigns only what actually changed,
   /// so the settings window does not lose focus while the user is typing.
+  ///
+  /// Also called for this process's own writes, which change nothing here:
+  /// only a change is logged.
   private func reload() {
     isReloading = true
     defer { isReloading = false }
-    trace("preferences changed; reloading")
-    let newEnabled = defaults.bool(forKey: PreferenceKey.enabled.rawValue)
-    if newEnabled != enabled { enabled = newEnabled }
-    let newIcon = defaults.bool(forKey: PreferenceKey.showMenuBarIcon.rawValue)
-    if newIcon != showMenuBarIcon { showMenuBarIcon = newIcon }
-    let newDock = defaults.bool(forKey: PreferenceKey.showInDock.rawValue)
-    if newDock != showInDock { showInDock = newDock }
+    var changed: [PreferenceKey] = []
+    func take<Value: Equatable>(
+      _ value: Value, into property: ReferenceWritableKeyPath<AppSettings, Value>,
+      _ key: PreferenceKey
+    ) {
+      guard self[keyPath: property] != value else { return }
+      self[keyPath: property] = value
+      changed.append(key)
+    }
+    take(defaults.bool(forKey: PreferenceKey.enabled.rawValue), into: \.enabled, .enabled)
+    take(
+      defaults.bool(forKey: PreferenceKey.showMenuBarIcon.rawValue), into: \.showMenuBarIcon,
+      .showMenuBarIcon)
+    take(defaults.bool(forKey: PreferenceKey.showInDock.rawValue), into: \.showInDock, .showInDock)
     let parsed = Self.readGestures(defaults)
     // The rows keep their identities, so what the window knows about each
     // (expanded, being typed in) stays with it.
     if parsed.gestures != gestures {
       rows = GestureRow.rows(for: parsed.gestures, keeping: rows)
+      changed.append(.gestures)
     }
     if parsed.invalidIndices.count != invalidGestureCount {
       invalidGestureCount = parsed.invalidIndices.count
+    }
+    if !changed.isEmpty {
+      trace("preferences changed: \(changed.map(\.rawValue).joined(separator: ", "))")
     }
   }
 

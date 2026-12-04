@@ -10,26 +10,23 @@ import Observation
 @MainActor
 final class DockPresence {
   private let settings: AppSettings
-  private var openWindows: Set<String> = []
+  private var windowsAreOpen = false
 
   init(settings: AppSettings) {
     self.settings = settings
     observeSettings()
   }
 
-  /// Call when a window is about to be shown, and when it closes.
-  func window(_ identifier: String, isOpen: Bool) {
-    if isOpen {
-      openWindows.insert(identifier)
-    } else {
-      openWindows.remove(identifier)
-    }
+  /// Call when the first window is about to be shown, and when the last one
+  /// closes.
+  func setWindowsOpen(_ isOpen: Bool) {
+    windowsAreOpen = isOpen
     apply()
   }
 
   private func apply() {
     let policy: NSApplication.ActivationPolicy =
-      settings.showInDock && !openWindows.isEmpty ? .regular : .accessory
+      settings.showInDock && windowsAreOpen ? .regular : .accessory
     guard NSApp.activationPolicy() != policy else { return }
     trace("showing in the Dock and app switcher: \(policy == .regular)")
     NSApp.setActivationPolicy(policy)
