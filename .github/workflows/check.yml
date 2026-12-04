@@ -10,7 +10,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request makes its older run moot; every commit
+  # on main is checked, so that a failure names the commit that caused it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -46,7 +48,8 @@ jobs:
           swift --version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          # Nothing to key a cache on: the one script declares no dependencies.
+          # Nothing to key a cache on: the one script declares no dependencies
+          # (the tools it runs with uvx are pinned in PYTHON_TOOLS).
           enable-cache: false
       - name: Format check, lint, types, tests
         run: uv run scripts/dev.py check
