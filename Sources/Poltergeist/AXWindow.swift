@@ -42,7 +42,11 @@ struct AXWindow {
 
   var title: String? { Self.attribute(element, kAXTitleAttribute) as? String }
 
-  var isFullScreen: Bool { Self.attribute(element, "AXFullScreen") as? Bool ?? false }
+  var isFullScreen: Bool { Self.attribute(element, Self.fullScreenAttribute) as? Bool ?? false }
+
+  /// The SDK declares no constant for this attribute; every app that has
+  /// a full-screen mode answers to it.
+  private static let fullScreenAttribute = "AXFullScreen"
 
   var position: CGPoint? { try? positionResult.get() }
 
@@ -342,6 +346,17 @@ struct AXWindow {
 extension AccessibilityFailure {
   /// `nil` for `.success`.
   init?(_ error: AXError) {
-    self.init(code: error.rawValue)
+    switch error {
+    case .success: return nil
+    case .apiDisabled: self = .notPermitted
+    case .cannotComplete: self = .noAnswer
+    case .invalidUIElement: self = .gone
+    case .attributeUnsupported, .actionUnsupported, .notImplemented,
+      .parameterizedAttributeUnsupported:
+      self = .unsupported
+    case .illegalArgument: self = .refused
+    case .noValue: self = .noValue
+    default: self = .other(error.rawValue)
+    }
   }
 }
