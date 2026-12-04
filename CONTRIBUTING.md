@@ -85,8 +85,8 @@ when you choose **Settings…** from the menu bar icon is a quick way to see it
 stop.
 
 **Careful with breakpoints during a gesture with a press** (press and hold,
-or virtual). While such a gesture's keys are held, Poltergeist covers every
-screen with an invisible window that catches clicks and scrolling. If the
+or virtual). While a press-and-hold gesture's keys are held, and while a
+virtual-press gesture runs, Poltergeist covers every screen with an invisible window that catches clicks and scrolling. If the
 app stops at a breakpoint then, that window stays up, and no app — Xcode
 included — can be clicked until Poltergeist runs again. Get out with the
 keyboard: ⌃⌘Y continues, ⌘. stops it (bring Xcode to the front with ⌘-Tab

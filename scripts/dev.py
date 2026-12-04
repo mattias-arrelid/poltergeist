@@ -32,6 +32,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import rules
+
 ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "Poltergeist"
 BUNDLE_IDENTIFIER = "com.arrelid.poltergeist"
@@ -237,13 +239,20 @@ def check(arguments: argparse.Namespace) -> None:
 
     swift-format (bundled with the toolchain, configured in .swift-format)
     covers both formatting and lint rules; --strict turns its findings into
-    failures. The Swift compiler itself is the other half: the package builds
-    in Swift 6 language mode, so data-race safety is checked on every build.
+    failures. The project's own rules that a pattern can check are in
+    scripts/rules.py. The Swift compiler itself is the other half: the
+    package builds in Swift 6 language mode, so data-race safety is checked
+    on every build.
     """
     run("swift", "format", "lint", "--strict", "--recursive", *SWIFT_SOURCES, cwd=ROOT)
+    print("$ scripts/rules.py", flush=True)
+    if broken := rules.check(ROOT):
+        print("\n".join(broken), file=sys.stderr)
+        sys.exit(f"{len(broken)} of the project's rules broken (scripts/rules.py)")
     run(*uvx("ruff"), "format", "--check", "scripts", cwd=ROOT)
     run(*uvx("ruff"), "check", "scripts", cwd=ROOT)
-    run(*uvx("ty"), "check", "scripts", cwd=ROOT)
+    # dev.py is a script, so ty does not look next to it for `rules` by itself.
+    run(*uvx("ty"), "check", "--extra-search-path", "scripts", "scripts", cwd=ROOT)
     run(*uvx("pytest"), "--quiet", "scripts", cwd=ROOT)
     test(arguments)
 

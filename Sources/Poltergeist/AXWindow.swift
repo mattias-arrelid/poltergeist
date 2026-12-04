@@ -131,7 +131,7 @@ struct AXWindow {
   }
 
   /// The window's `CGWindowID`, the id other window tools use too. From the
-  /// app's one private call; see `AXPrivate.h`.
+  /// private `_AXUIElementGetWindow`; see `AXPrivate.h`.
   var windowID: CGWindowID? {
     var id = CGWindowID()
     guard _AXUIElementGetWindow(element, &id) == .success, id != kCGNullWindowID else { return nil }
@@ -290,7 +290,7 @@ struct AXWindow {
     guard let window = attribute(hit, kAXWindowAttribute),
       CFGetTypeID(window) == AXUIElementGetTypeID()
     else { return nil }
-    return AXWindow(element: window as! AXUIElement)
+    return AXWindow(element: unsafeDowncast(window, to: AXUIElement.self))
   }
 
   /// For applications whose hit-test fails, and while the click shield is up:
@@ -390,7 +390,7 @@ struct AXWindow {
   > {
     if CFGetTypeID(value) == CFNullGetTypeID() { return .failure(.noValue) }
     guard CFGetTypeID(value) == AXValueGetTypeID() else { return .success(value) }
-    let axValue = value as! AXValue
+    let axValue = unsafeDowncast(value, to: AXValue.self)
     guard AXValueGetType(axValue) == .axError else { return .success(value) }
     var error = AXError.success
     guard AXValueGetValue(axValue, .axError, &error) else { return .failure(.noValue) }
@@ -400,13 +400,13 @@ struct AXWindow {
   private static func point(of value: CFTypeRef) -> CGPoint? {
     guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
     var point = CGPoint.zero
-    return AXValueGetValue(value as! AXValue, .cgPoint, &point) ? point : nil
+    return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgPoint, &point) ? point : nil
   }
 
   private static func size(of value: CFTypeRef) -> CGSize? {
     guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
     var size = CGSize.zero
-    return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
+    return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgSize, &size) ? size : nil
   }
 }
 

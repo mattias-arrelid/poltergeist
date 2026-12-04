@@ -73,7 +73,7 @@ final class ClickShield {
     guard isUp else { return false }
     let ids = Self.windowIDs.withLock { $0 }
     let windows = AXWindow.onScreenWindows()
-    // Asked while a virtual press waits, for every movement and tick: which
+    // Asked while a virtual press waits, on every tick: which
     // processes are VoiceOver's is looked up only when the shield is not
     // first anyway.
     if WindowList.isFrontmost(ids, at: point, in: windows) { return true }
@@ -166,7 +166,7 @@ enum VirtualPress {
       let event = CGEvent(
         mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
     else {
-      trace("could not create a virtual mouse event")
+      trace("could not create the virtual press event")
       return
     }
     // No modifier keys: the receiver should see a plain press, whatever the

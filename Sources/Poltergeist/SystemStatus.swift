@@ -71,8 +71,13 @@ final class SystemStatus {
   }
 
   func setSystemDrag(_ enabled: Bool) {
-    SystemDragGesture.set(enabled)
+    let isWritten = SystemDragGesture.set(enabled)
     poll()
+    if !isWritten {
+      traceError(
+        "could not \(enabled ? "turn on" : "turn off") macOS native window dragging: the change "
+          + "was not written to the global preferences")
+    }
   }
 
   /// - Returns: what went wrong, if anything did.
