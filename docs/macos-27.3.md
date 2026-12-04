@@ -54,7 +54,8 @@ Developers report, on 27.3 beta 2:
 | The words: settings, inspector, README, reference, CONTRIBUTING | Said "Accessibility" | Pane renamed again | #9: names the pane by version (`PermissionPane`) |
 | `AXIsProcessTrusted()` gating lookups (`WindowDriver`) | Nothing is looked up without it | False under a per-app grant? Then nothing works although some apps are allowed | #8: no gating; the call's `AXError` decides |
 | Move and resize results (`AXWindow.setPosition` / `setSize`) | Ignored | Refused for apps not chosen | #8: the first refusal per gesture is logged |
-| Opening settings at launch when not granted (`AppDelegate`) | Shows the settings window | Under a per-app grant, at every launch? | Open: depends on what `AXIsProcessTrusted()` returns |
+| Opening settings at launch when not granted (`AppDelegate`) | Shows the settings window | Under a per-app grant, at every launch? | Open: depends on what tccd answers for `kTCCServiceAccessibility` under a per-app grant |
+| Permission status (`Permission.isGranted`): tccd's `TCCAccessCheckAuditToken` for `kTCCServiceAccessibility`, re-read on `com.apple.tcc.access.changed` | Exact, within a moment of every change | Override grants may be another service, or answered per app | Test: what tccd answers under Choose Apps and under Bypass |
 | Virtual press: `CGEvent.post` (`VirtualPress`) | Posted, assumed to arrive | PostEvent refused or buggy; the press never arrives, so AeroSpace never sees a drag | #10: the inspector shows *Post events*, and the log says so |
 | *Ask First* prompt while the click shield is up | — | A system prompt in mid-gesture, maybe under the shield, which takes every press until the keys come up (1 s fallback) | Test first. If it is under the shield: lower the shield when the window refuses |
 | Global monitors: `flagsChanged`, `mouseMoved` (`GestureController.start`) | Work with Accessibility | May need Input Monitoring | Test. `CGPreflightListenEventAccess()` would tell |

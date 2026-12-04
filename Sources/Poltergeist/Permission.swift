@@ -3,26 +3,107 @@ import AppKit
 // as not concurrency-safe. Only this file reads it.
 @preconcurrency import ApplicationServices
 import CoreGraphics
+import Darwin
 import Foundation
 import PoltergeistCore
+import notify
 
 /// The permission Poltergeist needs to move and resize other apps' windows:
 /// everything the app asks macOS about it, and the way to System Settings.
 /// What to do with the answers is decided in Core (`PermissionPane`,
 /// `PermissionStep`); the windows word it (`DisplayNames.swift`).
 enum Permission {
-  /// Whether macOS reports the permission as granted. For telling the user,
-  /// never for deciding whether to make an Accessibility call: from macOS
-  /// 27.3 the permission can cover some applications and not others, and
-  /// only the call's own answer says which (`AccessibilityFailure`).
-  static var isGranted: Bool { AXIsProcessTrusted() }
+  /// Whether the permission is granted. For telling the user, never for
+  /// deciding whether to make an Accessibility call: from macOS 27.3 the
+  /// permission can cover some applications and not others, and only the
+  /// call's own answer says which (`AccessibilityFailure`).
+  ///
+  /// Asked of tccd, which keeps the permissions. `AXIsProcessTrusted()`
+  /// answers from a cache in this process, refreshed only when System
+  /// Settings posts a notification of its own, before tccd has written the
+  /// change: after `tccutil reset` it said yes for the rest of the run while
+  /// every call was refused. It is used only if tccd cannot be asked.
+  static var isGranted: Bool {
+    tccAllows(accessibilityService) ?? AXIsProcessTrusted()
+  }
 
   /// Whether macOS lets Poltergeist post events, as the virtual press does.
   /// A TCC service of its own (PostEvent), listed with the permission in
   /// System Settings but not always granted with it: an MDM grant of
   /// Accessibility, for one, does not cover it (Apple Developer Forums
   /// thread 858535).
+  ///
+  /// Not asked of tccd as the permission is: tccd's PostEvent entry is only
+  /// one of the ways to be allowed. A process with the Accessibility grant
+  /// and no PostEvent entry may post, and tccd answered no for it while this
+  /// answered yes (measured on macOS 27.2).
   static var mayPostEvents: Bool { CGPreflightPostEventAccess() }
+
+  /// Calls `handler` on the main thread whenever a permission changes, any
+  /// app's: tccd says nothing about which. It posts the Darwin notification
+  /// about 30 ms after each change it writes and not while idle (measured by
+  /// AltTab, `lwouis/alt-tab-macos`; here, on macOS 27.2, five switches
+  /// toggled in System Settings gave five posts). The name is undocumented;
+  /// without it the windows still poll while they are open.
+  @MainActor
+  static func observeChanges(_ handler: @escaping @MainActor () -> Void) {
+    var token: Int32 = 0
+    notify_register_dispatch(changeNotification, &token, .main) { _ in
+      MainActor.assumeIsolated { handler() }
+    }
+  }
+
+  /// Asks tccd whether this process has `service`. `nil` if the function is
+  /// not there to ask.
+  private static func tccAllows(_ service: String) -> Bool? {
+    guard let check = tccAccessCheck else { return nil }
+    return check(service as CFString, ownAuditToken, nil)
+  }
+
+  // MARK: Private to macOS
+  //
+  // No public API says whether a permission is granted now: the public
+  // checks above answer from caches. `TCCAccessCheckAuditToken` asks tccd
+  // each time (about 10 ms). It is private, exported by TCC.framework since
+  // macOS 10.11 at least, and used by AltTab for the same reason. It is
+  // looked up at run time, not linked, so that if it is ever gone the app
+  // starts as before and falls back on the public checks.
+
+  /// tccd's name for the service. The SDK does not declare it.
+  private static let accessibilityService = "kTCCServiceAccessibility"
+
+  /// Posted by tccd after every change to a permission. Undocumented; the
+  /// SDK declares no constant for it.
+  private static let changeNotification = "com.apple.tcc.access.changed"
+
+  /// Where the function lives. The SDK has no constant for the path.
+  private static let tccFrameworkPath = "/System/Library/PrivateFrameworks/TCC.framework/TCC"
+  private static let tccAccessCheckSymbol = "TCCAccessCheckAuditToken"
+
+  /// `Boolean TCCAccessCheckAuditToken(CFStringRef service,
+  /// audit_token_t token, CFDictionaryRef options)`, a C function: called
+  /// with C's calling convention through this type.
+  private typealias TCCAccessCheck = @convention(c) (CFString, audit_token_t, CFDictionary?) -> Bool
+
+  private static let tccAccessCheck: TCCAccessCheck? = {
+    guard let framework = dlopen(tccFrameworkPath, RTLD_LAZY),
+      let symbol = dlsym(framework, tccAccessCheckSymbol)
+    else { return nil }
+    return unsafeBitCast(symbol, to: TCCAccessCheck.self)
+  }()
+
+  /// This process's audit token: how tccd tells who is asking.
+  private static let ownAuditToken: audit_token_t = {
+    var token = audit_token_t()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
+    _ = withUnsafeMutablePointer(to: &token) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+      }
+    }
+    return token
+  }()
 
   /// The pane on the macOS this runs on.
   static var pane: PermissionPane {
