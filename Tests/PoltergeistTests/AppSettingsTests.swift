@@ -95,6 +95,22 @@ import Testing
     }
   }
 
+  /// An entry with a typo is not shown, but an edit in the window must not
+  /// delete it: it is there to be corrected.
+  @Test func anEditInTheWindowKeepsWhatCouldNotBeRead() async throws {
+    try await withDefaults { defaults in
+      let settings = AppSettings(defaults: defaults)
+      defaults.set(
+        [["operation": "move", "modifiers": "fn"], ["operation": "no such thing"]],
+        forKey: PreferenceKey.gestures.rawValue)
+      try await eventually { settings.invalidGestureCount == 1 }
+      settings.rows = [GestureRow(gesture: WindowGesture(operation: .resize, modifiers: [.fn]))]
+      let entries = try #require(stored(defaults) as? [[String: Any]])
+      #expect(entries.map { $0["operation"] as? String } == ["resize", "no such thing"])
+      try await eventually { settings.invalidGestureCount == 1 }
+    }
+  }
+
   /// What the settings window knows about a row has to stay with its
   /// gesture when the list is rewritten behind its back.
   @Test func aChangeMadeElsewhereKeepsTheRowsItDoesNotTouch() async throws {

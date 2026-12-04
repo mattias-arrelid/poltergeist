@@ -280,6 +280,24 @@ extension WindowGesture {
     return (gestures, invalid)
   }
 
+  /// What the settings window writes for `gestures`: those, then every entry
+  /// of `stored` (the preference value now) that `list` could not read, as
+  /// it was. An edit in the window must not delete what the user wrote with
+  /// `defaults write` and has yet to correct. A stored value that is not a
+  /// list at all is kept as one entry.
+  public static func preferenceValue(
+    of gestures: [WindowGesture], keepingUnreadIn stored: Any?
+  ) -> [Any] {
+    let entries: [Any] =
+      switch stored {
+      case nil: []
+      case let list as [Any]: list
+      case let other?: [other]
+      }
+    let unread = entries.filter { WindowGesture(preferenceValue: $0) == nil }
+    return gestures.map(\.preferenceValue) + unread
+  }
+
   /// For every enabled gesture that shares its keys with other enabled
   /// gestures: the indices of those others. Symmetric — each member of a
   /// clash lists all the rest — so it can be reported the same way on every

@@ -26,7 +26,10 @@ final class AppSettings {
       guard new != gestures else { return }
       gestures = new
       guard !isReloading else { return }
-      defaults.set(new.map(\.preferenceValue), forKey: PreferenceKey.gestures.rawValue)
+      let key = PreferenceKey.gestures.rawValue
+      defaults.set(
+        WindowGesture.preferenceValue(of: new, keepingUnreadIn: defaults.object(forKey: key)),
+        forKey: key)
     }
   }
   /// The gestures of `rows`, in order. Kept rather than computed: the

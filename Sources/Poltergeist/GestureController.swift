@@ -43,7 +43,9 @@ final class GestureController {
     let relay = DriverRelay()
     driver = WindowDriver { [weak inspector] event in
       Task { @MainActor in
-        if case .noWindow(let gesture) = event { relay.controller?.foundNoWindow(for: gesture) }
+        if case .noWindow(let gesture, let run) = event {
+          relay.controller?.foundNoWindow(for: gesture, run: run)
+        }
         inspector?.receive(event)
       }
     }
@@ -52,8 +54,8 @@ final class GestureController {
 
   /// The driver found nothing to act on for `gesture`: the engine says what
   /// becomes of its virtual press, the only thing it answers with here.
-  private func foundNoWindow(for gesture: WindowGesture) {
-    for case .endVirtualPress(let ending) in engine.foundNoWindow(for: gesture) {
+  private func foundNoWindow(for gesture: WindowGesture, run: Int) {
+    for case .endVirtualPress(let ending) in engine.foundNoWindow(run: run) {
       endVirtualPress(
         ending, at: ScreenSpace.pointer, because: "\(gesture.label) has no window to act on")
     }
@@ -95,21 +97,24 @@ final class GestureController {
   func setSuspended(_ suspended: Bool) {
     if suspended {
       trace("menu open: pointer monitoring paused")
-      stop()
+      // Not waiting for the end commands: the menu would hang until they are done.
+      stop(waitingForEnd: false)
     } else {
       trace("menu closed: pointer monitoring resumed")
       start()
     }
   }
 
-  /// Ends a gesture in progress and waits for its end signal and command, so
-  /// that quitting mid-gesture still pairs every begin command with the end
-  /// ones — and never leaves a virtual press held or the shield up.
-  func stop() {
+  /// Ends a gesture in progress and stops watching. Nothing is left held or
+  /// up, and the end signal and commands follow every begin.
+  ///
+  /// - Parameter waitingForEnd: returns only once the end signal and commands
+  ///   are done. For quitting, where the process would be gone before them.
+  func stop(waitingForEnd: Bool) {
     for monitor in monitors { NSEvent.removeMonitor(monitor) }
     monitors = []
     lastHeld = []
-    perform(engine.stop(), at: ScreenSpace.pointer, waitingForEnd: true)
+    perform(engine.stop(), at: ScreenSpace.pointer, waitingForEnd: waitingForEnd)
   }
 
   /// Called when the inspector window opens or closes.
@@ -224,7 +229,8 @@ final class GestureController {
         // Our own windows are found here, on the main thread, and driven —
         // or, in a macOS built-in move, merely watched — through AppKit.
         driver.begin(
-          gesture, at: pointer, own: OwnWindow.under(pointer), onSameWindow: onSameWindow)
+          gesture, run: engine.run, at: pointer, own: OwnWindow.under(pointer),
+          onSameWindow: onSameWindow)
       case .update:
         driver.update(to: pointer)
       case .end:

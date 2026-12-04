@@ -64,6 +64,34 @@ import Testing
     #expect(result.invalidIndices == [1])
   }
 
+  @Test func writingKeepsTheEntriesThatCouldNotBeRead() {
+    let stored: [Any] = [
+      ["operation": "move", "modifiers": ["fn"]],
+      ["operation": "nope", "modifiers": ["fn"]],
+    ]
+    let edited = [WindowGesture(operation: .resize, modifiers: [.fn])]
+    let value = WindowGesture.preferenceValue(of: edited, keepingUnreadIn: stored)
+    #expect(WindowGesture.list(fromPreferenceValue: value).gestures == edited)
+    #expect(value.count == 2)
+    #expect((value[1] as? [String: Any])?["operation"] as? String == "nope")
+  }
+
+  @Test func writingKeepsAStoredValueThatIsNoList() {
+    let edited = [WindowGesture(operation: .move, modifiers: [.fn])]
+    let value = WindowGesture.preferenceValue(of: edited, keepingUnreadIn: "oops")
+    #expect(value.count == 2)
+    #expect(value[1] as? String == "oops")
+    let read = WindowGesture.list(fromPreferenceValue: value)
+    #expect(read.gestures == edited)
+    #expect(read.invalidIndices == [1])
+  }
+
+  @Test func writingWithNothingStoredWritesTheGestures() {
+    let edited = [WindowGesture(operation: .move, modifiers: [.fn])]
+    let value = WindowGesture.preferenceValue(of: edited, keepingUnreadIn: nil)
+    #expect(value.count == 1)
+  }
+
   @Test func nonArrayValueFallsBackToDefaults() {
     let result = WindowGesture.list(fromPreferenceValue: "oops")
     #expect(result.gestures == WindowGesture.defaults)
