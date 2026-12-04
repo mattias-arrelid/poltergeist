@@ -112,6 +112,25 @@ import Testing
     #expect(InspectorText.state(active: move, selected: move, hasSession: true) == "moving")
   }
 
+  /// A missing permission's tooltip says what does not work and where to
+  /// allow it; one that is there says what it gives.
+  @Test func thePermissionTooltipsSayWhatIsLostAndWhereToAllowIt() {
+    let pane = PermissionPane.deviceControlAndDataAccess
+    for missing in [
+      InspectorText.permissionHelp(isGranted: false, pane: pane),
+      InspectorText.postEventsHelp(isAllowed: false, pane: pane),
+    ] {
+      #expect(missing.hasPrefix("Not allowed. "))
+      #expect(missing.hasSuffix("System Settings → \(pane.path)."))
+    }
+    #expect(
+      InspectorText.inputMonitoringHelp(isAllowed: false).contains(
+        "Privacy & Security → Input Monitoring"))
+    #expect(InspectorText.permissionHelp(isGranted: true, pane: pane).hasPrefix("Allowed. "))
+    #expect(InspectorText.postEventsHelp(isAllowed: true, pane: pane).hasPrefix("Allowed. "))
+    #expect(InspectorText.inputMonitoringHelp(isAllowed: true).hasPrefix("Allowed. "))
+  }
+
   private func window(
     name: String? = "Editor", fullScreen: Bool = false, canMove: Bool = true,
     canResize: Bool = true

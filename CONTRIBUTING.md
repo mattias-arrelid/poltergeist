@@ -102,7 +102,7 @@ Inspector…), reproduce the problem, and include:
 - the version, copied from the bottom of the settings window;
 - the Inspector's log, and what its "Window under pointer" section says about
   the window involved;
-- the settings, copied with the Inspector's **Copy Settings** button (or the
+- the settings, from the Inspector's **Copy ▸ Copy Settings** (or the
   output of `Poltergeist --print-settings`);
 - any other tool that manages windows on the machine, with its version.
 

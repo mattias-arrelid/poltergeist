@@ -2,16 +2,23 @@ import PoltergeistCore
 import SwiftUI
 
 /// A schematic of the gesture: the window, the corner that follows the pointer
-/// (filled dot) and the point that stays put (ring). Before any gesture, just
-/// the window.
+/// (filled dot) and the point that stays put (ring), for the current gesture
+/// or else the last one: the rows above it say which. Before any gesture, just
+/// the window, in grey.
 struct GestureDiagram: View {
-  let session: SessionSnapshot?
-  let isLive: Bool
+  let state: InspectorState
+
+  /// Room around the window outline for the dots on its corners.
+  private static let inset: CGFloat = 14
+  /// Where a label beside the drawing has its baseline: a little below the
+  /// top edge of the outline, not at the drawing's bottom.
+  private static let baseline: CGFloat = inset + 10
 
   var body: some View {
+    let session = state.session ?? state.lastSession
     GeometryReader { geometry in
-      let box = CGRect(origin: .zero, size: geometry.size).insetBy(dx: 14, dy: 14)
-      let tint: Color = isLive ? .accentColor : .secondary
+      let box = CGRect(origin: .zero, size: geometry.size).insetBy(dx: Self.inset, dy: Self.inset)
+      let tint: Color = session != nil ? .accentColor : .secondary
       ZStack {
         RoundedRectangle(cornerRadius: 6)
           .strokeBorder(tint.opacity(0.7), lineWidth: 1.5)
@@ -40,6 +47,8 @@ struct GestureDiagram: View {
     }
     // A drawing, not a layout: the one fixed size in the windows.
     .frame(width: 130, height: 96)
+    .alignmentGuide(.firstTextBaseline) { $0[.top] + Self.baseline }
+    .alignmentGuide(.lastTextBaseline) { $0[.top] + Self.baseline }
     .help("Filled dot: follows the pointer. Ring: stays in place.")
     // A picture of what the rows above it say in words.
     .accessibilityHidden(true)

@@ -222,9 +222,11 @@ final class IncomingLines: Sendable {
   }
 }
 
-/// The inspector window's content: one columns-style form, which lines up
-/// every label and value in the window, and a list for the log. The system
-/// aligns and sizes them; nothing here is positioned by hand.
+/// The inspector window's content: the permissions at a glance, two
+/// columns-style forms side by side (what comes in on the left, the gesture
+/// and its diagram on the right), and the log under both,
+/// across the whole width. The system aligns and sizes them; nothing here is
+/// positioned by hand.
 ///
 /// Each section is its own view, reading only the state it shows. That
 /// matters: the pointer position changes many times a second, and with one big
@@ -237,44 +239,86 @@ final class IncomingLines: Sendable {
 struct InspectorView: View {
   let state: InspectorState
   let status: SystemStatus
-  /// The text **Copy Settings** copies, asked for at the click.
+  /// The preferences as text, for the log's **Copy** menu, asked for at the
+  /// click.
   let settingsReport: () -> String
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Form {
-        InputSection(state: state, status: status)
-        WindowSection(state: state, status: status)
-        GestureFacts(state: state)
+      PermissionsRow(status: status)
+      // A thin line, as the settings window has above its version: the
+      // permissions are about the app, the rest about what it sees.
+      Divider()
+      HStack(alignment: .top, spacing: 16) {
+        Form {
+          InputSection(state: state)
+          WindowSection(state: state, status: status)
+        }
+        .formStyle(.columns)
+        Form { GestureFacts(state: state) }
+          .formStyle(.columns)
       }
-      .formStyle(.columns)
-      LogPanel(state: state)
-      Button("Copy Settings") { Pasteboard.copy(settingsReport()) }
-        .controlSize(.small)
-        .help(
-          "Copy the preferences as Poltergeist understands them, for a bug report. "
-            + "They contain your commands.")
+      LogPanel(state: state, settingsReport: settingsReport)
     }
     .padding()
-    .frame(minWidth: 460, idealWidth: 520)
+    .frame(minWidth: 720, idealWidth: 840)
   }
 }
 
 // MARK: - Sections
 
-private struct InputSection: View {
-  let state: InspectorState
+/// The three things Poltergeist asks macOS for, one icon each: what is
+/// missing stands out without reading, and the tooltip says what it costs.
+private struct PermissionsRow: View {
   let status: SystemStatus
 
   var body: some View {
+    HStack(spacing: 20) {
+      Status(
+        "Permission", isOK: status.isGranted, isNeeded: true,
+        help: InspectorText.permissionHelp(isGranted: status.isGranted, pane: Permission.pane))
+      Status(
+        "Post events", isOK: status.mayPostEvents, isNeeded: false,
+        help: InspectorText.postEventsHelp(isAllowed: status.mayPostEvents, pane: Permission.pane))
+      Status(
+        "Input monitoring", isOK: status.mayListenToInput, isNeeded: false,
+        help: InspectorText.inputMonitoringHelp(isAllowed: status.mayListenToInput))
+    }
+    .font(.callout)
+  }
+}
+
+/// A check when it is there; when it is not, red if nothing works without it,
+/// orange if only something does.
+private struct Status: View {
+  let title: String
+  let isOK: Bool
+  let isNeeded: Bool
+  let help: String
+
+  init(_ title: String, isOK: Bool, isNeeded: Bool, help: String) {
+    self.title = title
+    self.isOK = isOK
+    self.isNeeded = isNeeded
+    self.help = help
+  }
+
+  var body: some View {
+    Label {
+      Text(title)
+    } icon: {
+      Image(systemName: isOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        .foregroundStyle(isOK ? .green : isNeeded ? .red : .orange)
+    }
+    .help(help)
+  }
+}
+
+private struct InputSection: View {
+  let state: InspectorState
+
+  var body: some View {
     Section {
-      Fact("Permission", status.isGranted ? "granted" : "not granted — gestures are ignored")
-      Fact(
-        "Post events",
-        status.mayPostEvents ? "allowed" : "not allowed — a virtual press may not arrive")
-      Fact(
-        "Input monitoring",
-        status.mayListenToInput ? "allowed" : "not allowed — needed only if keys go unseen")
       Fact("Pointer", InspectorText.point(state.pointer))
       Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
       Fact("Press", state.press)
@@ -320,8 +364,7 @@ private struct GestureFacts: View {
     Section {
       let session = state.session ?? state.lastSession
       let gesture = session?.gesture
-      Fact(
-        "Gesture", gesture?.operation.displayName ?? "— hold a gesture's keys and move the pointer")
+      Fact("Gesture", gesture?.operation.displayName ?? "— none yet")
       Fact("Keys", gesture.map { $0.modifiers.isEmpty ? "—" : $0.keys } ?? "—")
       Fact("Press", gesture.map { ($0.requiresPress ? .held : $0.press).displayName } ?? "—")
       Fact("Dragging", session?.corner?.displayName ?? "—")
@@ -330,8 +373,13 @@ private struct GestureFacts: View {
       Fact("Start", session.map { InspectorText.rect($0.startFrame) } ?? "—")
       Fact("Asked for", session.map { InspectorText.rect($0.targetFrame) } ?? "—")
       Fact("Got", session?.actualDescription ?? "—")
-      // Always drawn — an empty window outline before the first gesture.
-      GestureDiagram(session: session, isLive: state.session != nil)
+      // A row like the others, with a label, under the rows it draws: the
+      // left column is longer, and beside them it took the values' width.
+      LabeledContent {
+        GestureDiagram(state: state)
+      } label: {
+        Text("Diagram").foregroundStyle(.secondary)
+      }
     } header: {
       Heading(state.session != nil ? "Current gesture" : "Last gesture")
     }
@@ -349,11 +397,13 @@ private struct LogPanel: View {
   }
 
   @Bindable var state: InspectorState
+  let settingsReport: () -> String
 
   var body: some View {
     // Filtered once per update, not once for the list and once for the scroll.
     let shown = state.shownLog
-    GroupBox {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Log").font(.headline)
       ScrollViewReader { proxy in
         List(shown) { line in
           HStack(alignment: .firstTextBaseline) {
@@ -368,30 +418,46 @@ private struct LogPanel: View {
           .font(.caption.monospaced())
           .id(line.id)
         }
+        .listStyle(.bordered)
         // The one flexible part of the window: it takes whatever height is left.
         .frame(minHeight: 100, idealHeight: 160, maxHeight: .infinity)
         .onChange(of: shown.last?.id) { _, last in
           if let last { proxy.scrollTo(last, anchor: .bottom) }
         }
       }
-    } label: {
-      LabeledContent("Log") {
-        HStack {
-          Toggle("Detailed", isOn: $state.isDetailed)
-            .help("Also log every input and state change behind a gesture")
-          Toggle("Errors only", isOn: $state.showsOnlyErrors)
-            .help("Show only what went wrong, such as commands that failed")
-          Toggle("System log", isOn: $state.isSystemLogged)
-            .help(
-              "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
-                + "It contains window titles and your commands.")
-          Button("Copy") { Pasteboard.copy(state.logText) }
-            .help("Copy the whole log")
-          Button("Clear") { state.clearShownLog() }
-            .help(state.showsOnlyErrors ? "Remove the errors from the log" : "Empty the log")
+      // Under the lines they act on: what is shown on the left, what is done
+      // with it on the right.
+      HStack {
+        Toggle("Detailed", isOn: $state.isDetailed)
+          .help("Also log every input and state change behind a gesture")
+        Toggle("Errors only", isOn: $state.showsOnlyErrors)
+          .help("Show only what went wrong, such as commands that failed")
+        Toggle("System log", isOn: $state.isSystemLogged)
+          .help(
+            "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
+              + "It contains window titles and your commands.")
+        Spacer()
+        // A click copies the log; the arrow offers the preferences too, for
+        // a bug report.
+        Menu {
+          Button("Copy Log") { Pasteboard.copy(state.logText) }
+          Button("Copy Settings") { Pasteboard.copy(settingsReport()) }
+          Button("Copy Log and Settings") {
+            Pasteboard.copy(settingsReport() + "\n\n" + state.logText)
+          }
+        } label: {
+          Text("Copy")
+        } primaryAction: {
+          Pasteboard.copy(state.logText)
         }
-        .controlSize(.small)
+        .fixedSize()
+        .help(
+          "Copy the whole log. The arrow also offers the preferences as Poltergeist "
+            + "understands them, which contain your commands.")
+        Button("Clear") { state.clearShownLog() }
+          .help(state.showsOnlyErrors ? "Remove the errors from the log" : "Empty the log")
       }
+      .controlSize(.small)
     }
   }
 }
