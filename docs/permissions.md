@@ -47,6 +47,10 @@ differ, `docs/macos-27.3.md` says so.
   switched off: removed from the list, it came back as soon as Copy Settings
   asked. So do Accessibility calls refused for want of the permission. Only
   tccd's functions and `CGPreflight…` ask without adding anything.
+- **Posting an event asks for the permission.** Without it, the virtual
+  press (`CGEvent.post`) made macOS put up its "would like to control this
+  Mac" dialog in mid-gesture, and add Poltergeist to the list. It is not
+  posted while tccd says the permission is missing.
 - **`CGPreflight…Access()` is a cache in the process.** After a grant made
   while Poltergeist ran, `CGPreflightPostEventAccess()` said no while the
   virtual press worked, in one run until the end and in another only for a
