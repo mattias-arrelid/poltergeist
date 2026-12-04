@@ -39,41 +39,17 @@ final class SettingsViewState {
     }
   }
 
-  /// Whether macOS has been asked for access during this launch.
+  /// Whether macOS has been asked for the permission during this launch.
   var hasRequestedAccess = false
 
   /// What the permission button does next; its title follows from this.
-  enum PermissionAction {
-    /// Ask macOS. It shows its own dialog, which adds Poltergeist to the
-    /// list in System Settings (`PermissionPane`) and offers to open it.
-    case request
-    /// Go straight to that list.
-    case openSettings
+  func permissionStep(isGranted: Bool) -> PermissionStep {
+    PermissionStep.next(isGranted: isGranted, hasAsked: hasRequestedAccess, pane: Permission.pane)
   }
 
-  /// One thing per click, never both: asking makes macOS show a dialog with
-  /// its own "Open System Settings" button, so opening the pane as well would
-  /// put two things on screen for one click.
-  ///
-  /// macOS only shows that dialog once per launch, so after asking (or once
-  /// access is granted) the button becomes a plain shortcut to the pane.
-  func permissionAction(isTrusted: Bool) -> PermissionAction {
-    isTrusted || hasRequestedAccess ? .openSettings : .request
-  }
-
-  func perform(_ action: PermissionAction) {
-    switch action {
-    case .request:
-      hasRequestedAccess = true
-      // Never done unprompted at launch — only from this button. (The key is
-      // `kAXTrustedCheckOptionPrompt`; spelled out because the C global is
-      // not concurrency-safe to reference.)
-      _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-    case .openSettings:
-      let url = URL(
-        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-      NSWorkspace.shared.open(url)
-    }
+  func perform(_ step: PermissionStep) {
+    if step != .openSettings { hasRequestedAccess = true }
+    Permission.perform(step)
   }
 }
 
@@ -184,7 +160,7 @@ struct SettingsView: View {
       Section {
         permissionRow
       } footer: {
-        Text(PermissionPane.current.explanation)
+        Text(Permission.pane.explanation)
       }
       Section {
         Toggle(
@@ -290,12 +266,12 @@ struct SettingsView: View {
     LabeledContent {
       // Always present: the row keeps its height, and once access is granted
       // it stays a shortcut to the right place in System Settings.
-      let action = state.permissionAction(isTrusted: status.isTrusted)
-      Button(action == .request ? "Request Access…" : "Open System Settings") {
-        state.perform(action)
+      let step = state.permissionStep(isGranted: status.isGranted)
+      Button(step == .ask ? "Request Access…" : "Open System Settings") {
+        state.perform(step)
       }
     } label: {
-      if status.isTrusted {
+      if status.isGranted {
         Label("Permission granted", systemImage: "checkmark.circle.fill")
           .foregroundStyle(.green)
       } else {

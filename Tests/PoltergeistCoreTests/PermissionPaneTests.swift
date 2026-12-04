@@ -24,3 +24,21 @@ import Testing
         == "Privacy & Security → System & App Protection Override")
   }
 }
+
+@Suite struct PermissionStepTests {
+  let older = PermissionPane.deviceControlAndDataAccess
+  let newer = PermissionPane.systemAndAppProtectionOverride
+
+  @Test func whereMacOSShowsADialogTheButtonAsksOnceThenLeadsToSystemSettings() {
+    #expect(PermissionStep.next(isGranted: false, hasAsked: false, pane: older) == .ask)
+    #expect(PermissionStep.next(isGranted: false, hasAsked: true, pane: older) == .openSettings)
+    #expect(PermissionStep.next(isGranted: true, hasAsked: false, pane: older) == .openSettings)
+  }
+
+  @Test func whereItShowsNothingTheFirstClickAlsoOpensSystemSettings() {
+    #expect(
+      PermissionStep.next(isGranted: false, hasAsked: false, pane: newer) == .askAndOpenSettings)
+    #expect(PermissionStep.next(isGranted: false, hasAsked: true, pane: newer) == .openSettings)
+    #expect(PermissionStep.next(isGranted: true, hasAsked: false, pane: newer) == .openSettings)
+  }
+}

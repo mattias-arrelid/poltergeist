@@ -207,7 +207,10 @@ private struct InputSection: View {
 
   var body: some View {
     Section {
-      Fact("Permission", status.isTrusted ? "granted" : "not granted — gestures are ignored")
+      Fact("Permission", status.isGranted ? "granted" : "not granted — gestures are ignored")
+      Fact(
+        "Post events",
+        status.mayPostEvents ? "allowed" : "not allowed — a virtual press may not arrive")
       Fact("Pointer", InspectorText.point(state.pointer))
       Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
       Fact("Press", state.press)
@@ -253,7 +256,7 @@ private struct WindowSection: View {
   }
 
   private var placeholder: String {
-    status.isTrusted ? "— no window here" : "— needs the permission"
+    status.isGranted ? "— no window here" : "— needs the permission"
   }
 
   private func application(_ window: WindowInfo) -> String {

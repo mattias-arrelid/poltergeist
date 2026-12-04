@@ -21,11 +21,11 @@ import Testing
     #expect(resize.spokenTitle == "Resize with fn control option")
   }
 
-  @Test func thePermissionButtonAsksOnceThenLeadsToSystemSettings() {
+  @Test func afterAskingOnceThePermissionButtonLeadsToSystemSettings() {
     let state = SettingsViewState()
-    #expect(state.permissionAction(isTrusted: false) == .request)
-    #expect(state.permissionAction(isTrusted: true) == .openSettings)
+    #expect(state.permissionStep(isGranted: true) == .openSettings)
+    #expect(state.permissionStep(isGranted: false) != .openSettings)
     state.hasRequestedAccess = true
-    #expect(state.permissionAction(isTrusted: false) == .openSettings)
+    #expect(state.permissionStep(isGranted: false) == .openSettings)
   }
 }
