@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed by dev.py (git config core.hooksPath .githooks). The fast half
+# of `dev.py check`; the tests run in CI and in `check` itself.
+exec uv run --quiet "$(git rev-parse --show-toplevel)/scripts/dev.py" pre-commit
