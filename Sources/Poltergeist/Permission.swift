@@ -23,7 +23,12 @@ enum Permission {
   /// answers from a cache in this process, refreshed only when System
   /// Settings posts a notification of its own, before tccd has written the
   /// change: after `tccutil reset` it said yes for the rest of the run while
-  /// every call was refused. It is used only if tccd cannot be asked.
+  /// every call was refused. And it is not only a question: asked while
+  /// Poltergeist is not trusted, it registers the attempt, and macOS adds
+  /// Poltergeist to the list, switched off (`_hasAuthorizationForControlComputer`
+  /// calls `__AXRegisterControlComputerAccess`; seen on macOS 27.2.1, where
+  /// copying the settings put a removed Poltergeist back in the list). It is
+  /// used only if tccd cannot be asked.
   static var isGranted: Bool {
     tccAllows(accessibilityService) ?? AXIsProcessTrusted()
   }
@@ -83,7 +88,9 @@ enum Permission {
   /// Every answer macOS gives about the permissions, one line each: tccd's
   /// and the public checks', which have disagreed before. The public checks
   /// are labelled with how stale they can be (docs/permissions.md): they
-  /// misled twice when read as current. For a report from
+  /// misled twice when read as current. `AXIsProcessTrusted()` is not in
+  /// it: asking it adds Poltergeist to the list (see `isGranted`), and a
+  /// report must not change what it reports. For a report from
   /// a macOS whose rules are not known yet (docs/macos-27.3.md). Asks tccd
   /// three times, about 10 ms each: not for anything frequent.
   static var report: [String] {
@@ -97,7 +104,6 @@ enum Permission {
         + answer(isListed) + (preflightAnswer.map { " (TCCAccessPreflight \($0))" } ?? ""),
       "tccd \(postEventService), own entry: \(answer(tccAllows(postEventService)))",
       "tccd \(listenEventService), own entry: \(answer(tccAllows(listenEventService)))",
-      "AXIsProcessTrusted (cached in this process): \(answer(AXIsProcessTrusted()))",
       "CGPreflightPostEventAccess (as at launch): \(answer(CGPreflightPostEventAccess()))",
       "CGPreflightListenEventAccess (as at launch): "
         + answer(CGPreflightListenEventAccess()),

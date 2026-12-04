@@ -13,7 +13,7 @@ differ, `docs/macos-27.3.md` says so.
 | tccd, `TCCAccessPreflight` (private) | About 5 ms, but keeps its first answer through the run | Whether Poltergeist is in the list in System Settings, switched on or off (`Permission.isListed`): what the permission button does |
 | `com.apple.tcc.access.changed` (Darwin notification) | Posted by tccd 5–10 ms *after* it writes a change, any app's, any service's | When to read tccd again (`SystemStatus`) |
 | `com.apple.accessibility.api` (distributed notification) | Posted by System Settings about 7 ms *before* tccd writes the change | Nothing: it comes too early |
-| `AXIsProcessTrusted()` | A cache in the process, emptied by `com.apple.accessibility.api` and filled again by the next call; never emptied by `tccutil reset` | The report only, and a fallback if tccd's functions are gone |
+| `AXIsProcessTrusted()` | A cache in the process, emptied by `com.apple.accessibility.api` and filled again by the next call; never emptied by `tccutil reset`. Asked while Poltergeist is not trusted, it adds Poltergeist to the list, switched off | Nothing, but a fallback if tccd's functions are gone |
 | `CGPreflightPostEventAccess()`, `CGPreflightListenEventAccess()` | Fixed when the process starts | The report only, and a fallback |
 | The application whose window is asked about | Keeps a refusal: see below | The answer to every Accessibility call |
 
@@ -40,6 +40,12 @@ differ, `docs/macos-27.3.md` says so.
   notification (Soufflé, `damione1/souffle#350`; AltTab's
   `SystemPermissions.swift`). `tccutil reset` posts no notification, so it
   said yes for a whole run in which every call was refused.
+- **`AXIsProcessTrusted()` is not a plain question.** Asked while
+  Poltergeist is not trusted, HIServices registers the attempt
+  (`__AXRegisterControlComputerAccess`), and Poltergeist appears in the list,
+  switched off: removed from the list, it came back as soon as Copy Settings
+  asked. So do Accessibility calls refused for want of the permission. Only
+  tccd's functions and `CGPreflight…` ask without adding anything.
 - **`CGPreflight…Access()` answers as at launch.** After a grant made while
   Poltergeist ran, `CGPreflightPostEventAccess()` said no while the virtual
   press worked; after a revoke both said yes until a restart.
@@ -70,5 +76,6 @@ differ, `docs/macos-27.3.md` says so.
 - The permission button asks only while Poltergeist is not in the list
   (`PermissionStep`, in Core); once it is, the button opens the pane, and
   the hint to drag the icon into the list is gone.
-- **Copy ▸ Copy Settings** reports every answer above, the public checks
-  labelled with how stale they can be.
+- **Copy ▸ Copy Settings** reports the answers above, the public checks
+  labelled with how stale they can be, but not `AXIsProcessTrusted()`:
+  asking it would put Poltergeist in the list.
