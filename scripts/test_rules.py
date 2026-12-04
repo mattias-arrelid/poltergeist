@@ -10,6 +10,10 @@ CORE = "Sources/PoltergeistCore/Example.swift"
 APP = "Sources/Poltergeist/Example.swift"
 PERMISSION = "Sources/Poltergeist/Permission.swift"
 TEST = "Tests/PoltergeistCoreTests/ExampleTests.swift"
+CONTROLLER = "Sources/Poltergeist/GestureController.swift"
+HOSTED = "Sources/Poltergeist/HostedWindow.swift"
+SETTINGS = "Sources/Poltergeist/AppSettings.swift"
+DIAGRAM = "Sources/Poltergeist/GestureDiagram.swift"
 
 
 def broken(path: str, line: str) -> list[str]:
@@ -35,6 +39,45 @@ CAUGHT = [
     (APP, "if error.rawValue == -25208 {", "ax-error-by-name"),
     (APP, 'trace("could not create a virtual mouse event")', "pointer-not-mouse"),
     (APP, 'Text("Move the cursor")', "pointer-not-mouse"),
+    (APP, 'Text("Open Privacy & Security → Accessibility")', "pane-not-accessibility"),
+    (CORE, "let level = CGWindowLevelForKey(.normalWindow)", "core-geometry-only"),
+    (
+        CONTROLLER,
+        "if WindowGesture.catchingPress(with: held, in: gestures) != nil {",
+        "controller-decides-nothing",
+    ),
+    (
+        CONTROLLER,
+        "guard gesture.modifiers == held else { return }",
+        "controller-decides-nothing",
+    ),
+    (
+        APP,
+        'AXUIElementCopyAttributeValue(element, "AXPosition" as CFString, &value)',
+        "ax-names-are-named",
+    ),
+    (APP, "window.makeKeyAndOrderFront(nil)", "windows-via-bring-to-front"),
+    (APP, "let host = NSHostingController(rootView: view)", "hosting-in-one-place"),
+    (
+        APP,
+        'UserDefaults.standard.set(true, forKey: "systemLog")',
+        "preferences-in-one-place",
+    ),
+    (
+        APP,
+        '@AppStorage("systemLog") var isSystemLogged = false',
+        "preferences-in-one-place",
+    ),
+    (
+        SETTINGS,
+        "NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification",
+        "kvo-per-key",
+    ),
+    (APP, 'MenuBarExtra("Poltergeist") { menu }', "appkit-shell"),
+    (APP, "@main struct PoltergeistApp: App {", "appkit-shell"),
+    (APP, "button.performClick(nil)", "appkit-shell"),
+    (APP, "DisclosureGroup(isExpanded: $open) { rows }", "no-disclosure-group"),
+    (APP, ".frame(width: 130, height: 96)", "no-fixed-sizes"),
 ]
 
 
@@ -58,6 +101,17 @@ ALLOWED = [
     (APP, "case .mouseMoved, .leftMouseDown:"),
     (APP, "let point = NSEvent.mouseLocation"),
     (APP, "let width = -25"),
+    (APP, 'trace("Accessibility: refused")'),
+    (CORE, "let point = CGPoint(x: 1, y: 2)"),
+    (CORE, "let box = CGRect(origin: .zero, size: CGSize(width: 1, height: 1))"),
+    (APP, "if WindowGesture.catchingPress(with: held, in: gestures) != nil {"),
+    (APP, '  private static let fullScreenAttribute = "AXFullScreen"'),
+    (HOSTED, "makeKeyAndOrderFront(nil)"),
+    (HOSTED, "let host = NSHostingController(rootView: content())"),
+    (SETTINGS, "init(defaults: UserDefaults = .standard) {"),
+    (APP, "NSApp.activate()"),
+    (APP, ".frame(minWidth: 460, idealWidth: 520)"),
+    (DIAGRAM, ".frame(width: 130, height: 96)"),
 ]
 
 
@@ -91,3 +145,9 @@ def test_a_conventional_commit_passes() -> None:
 def test_anything_else_is_refused() -> None:
     for message in ("Fix the caption", "fix:no space", "fixes: the caption", "wip", ""):
         assert rules.commit_message_problem(message) is not None, message
+
+
+def test_a_text_field_needs_the_rounded_border() -> None:
+    bare = 'TextField("Command", text: $text)\n  .labelsHidden()\n'
+    assert broken(APP, bare) == ["rounded-text-fields"]
+    assert broken(APP, bare + "  .textFieldStyle(.roundedBorder)\n") == []

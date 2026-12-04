@@ -42,9 +42,8 @@ agent's configuration:
 
 - `Sources/PoltergeistCore` — pure, unit-tested logic. Core makes no system
   calls, so its tests run anywhere: without a window server, without the
-  permission, the same every time. That is kept by what it imports: no
-  AppKit or Accessibility (ApplicationServices), and nothing from
-  CoreGraphics beyond its geometry types. A system type Core would need
+  permission, the same every time (`rules.py` checks its imports and
+  calls). A system type Core would need
   (`AXError`) is converted in the app, into a Core type of its own
   (`AccessibilityFailure`). Anything that can be decided without touching a
   real window belongs here, with tests. `GestureEngine` makes every decision about
@@ -125,10 +124,9 @@ with each. `dev.py` asks `xcode-select --print-path` (which honours
 `DEVELOPER_DIR`) which one is selected, and turns its workarounds on only for
 the Command Line Tools.
 
-`Package.swift` is the one build definition. There is no `.xcodeproj`, and
-none is to be added or generated: the Command Line Tools cannot read one, and
-two definitions drift. Xcode opens the package itself (`xed .`). The
-executable has `Resources/Info.plist` linked into it, so a bare binary — as
+`Package.swift` is the one build definition: the Command Line Tools cannot
+read an `.xcodeproj`, and two definitions drift. Xcode opens the package
+itself (`xed .`). The executable has `Resources/Info.plist` linked into it, so a bare binary — as
 Xcode runs it — has the app's bundle identifier, version and preferences
 domain; `dev.py bundle` copies the same file into the app.
 
@@ -140,12 +138,10 @@ debugger may attach) and attach Xcode or Instruments to that.
 
 The code has to build with the Command Line Tools too:
 
-- No `@State` or other SwiftUI macros: their plugin ships only in Xcode
-  ("plugin for module 'SwiftUIMacros' not found"). Use `@Observable` classes
-  for view state. `@Bindable` and `@Binding` are fine.
-- No XCTest; tests use Swift Testing. With the Command Line Tools `dev.py
-  test` passes the plugin, framework and library paths SwiftPM does not find
-  by itself.
+- SwiftUI's macros and XCTest are not in the Command Line Tools
+  (`rules.py`): view state is in `@Observable` classes, tests use Swift
+  Testing. With the Command Line Tools `dev.py test` passes the plugin,
+  framework and library paths SwiftPM does not find by itself.
 - Both Swift targets turn on `ExistentialAny` and `MemberImportVisibility`
   (`Package.swift`): write `any` for an existential, and import the module of
   every member a file uses (`Synchronization` for `Mutex` and `Atomic`).
@@ -207,10 +203,12 @@ line as one — and fixed in Core.
 
 **No magic numbers.** A value the system defines is written by the name the
 system gives it (`AXError.apiDisabled`, `kAXPositionAttribute`), never as
-its number or string. Where Core cannot import the name, the conversion is
-done in the app, where it can. Where the SDK has no name for a value
-(`AXFullScreen`, `AXEnhancedUserInterface`), it gets a named constant of our
-own, with a comment saying the SDK has none. A C global that Swift 6 calls
+its number or string (`rules.py` catches AXError numbers and `"AX…"`
+strings). Where Core cannot import the name, the conversion is done in the
+app, where it can, or Core names it with a comment saying which system value
+it is. Where the SDK has no name for a value (`AXFullScreen`,
+`AXEnhancedUserInterface`), it gets a named constant of our own, with a
+comment saying the SDK has none. A C global that Swift 6 calls
 not concurrency-safe is still used by name, through `@preconcurrency
 import` in the one file that needs it.
 
@@ -221,8 +219,7 @@ import` in the one file that needs it.
   code in place, which traps off-main. `AXWindow.find` checks the window list
   first (`WindowList.ownWindow`) and never touches AX for our own windows.
 - A window's `CGWindowID` comes from the private `_AXUIElementGetWindow`
-  (declared in `Sources/AXPrivate`, in C, so that Swift imports it like any
-  other function; not with `@_silgen_name`, which would call it with Swift's
+  (declared in `Sources/AXPrivate`, in C, so that Swift calls it with the C
   calling convention), as in every other window manager; the public API has
   no way to get it. It is one of two private calls.
 - Whether the permission is granted now is asked of tccd, with the private
@@ -253,8 +250,6 @@ import` in the one file that needs it.
   when it finds it on.
 - Gestures on our own windows go through AppKit (`OwnWindow`), found on the
   main thread at gesture begin and updated with `DispatchQueue.main.async`.
-  No `main.sync` from the driver's queue: the main thread waits on that queue
-  in `endAndWait`.
 - An application that does not answer must not hold a gesture up. Every
   Accessibility call has the 0.5 s timeout, set once for the process on the
   system-wide element (`AXWindow.limitMessaging`); a window's frame, title
@@ -347,8 +342,6 @@ import` in the one file that needs it.
 
 **Preferences**
 
-- Observe `UserDefaults` with KVO per key; that fires for `defaults write`
-  from other processes, `didChangeNotification` does not.
 - Never write values back while reloading, or the user's `defaults write`
   input is replaced by our normalised form. `reload()` assigns only what
   changed; reassigning identical gestures rebuilds rows and steals focus.
@@ -359,18 +352,12 @@ import` in the one file that needs it.
 - No backwards compatibility: when a key or value is renamed, the old
   spelling is dropped.
 - The global domain (`NSWindowShouldDragOnGesture`) is read and written with
-  `CFPreferences*`, never `setPersistentDomain`, which rewrites the whole
-  domain.
+  `CFPreferences*`.
 
 **App shell**
 
-- The menu bar icon is an AppKit `NSStatusItem`, and the app a plain
-  `NSApplication`, not a SwiftUI `App`. SwiftUI's `MenuBarExtra` opens its
-  menu on every click and cannot tell an ⌥-click apart, and ⌥-click has to
-  toggle gestures without opening the menu.
-- The menu is given to the status item (`item.menu`), so macOS opens and
-  tracks it itself. Keep it that way rather than opening the menu from our
-  own click handler with `performClick`.
+- The menu bar icon is an `NSStatusItem` whose menu macOS opens and tracks
+  itself (`item.menu`), in a plain `NSApplication` (`rules.py` says why).
 - At a click on the menu bar icon, ⌥ is read from
   `CGEventSource.flagsState(.combinedSessionState)` only: read while that
   click is being handled, `NSEvent.modifierFlags` lagged by one event. Read
@@ -379,15 +366,12 @@ import` in the one file that needs it.
   gesture controller's `tick()` may consult both.
 - The app needs a main menu even though it is never shown: ⌘Q, ⌘W, ⌘, and
   copy/paste in text fields are its key equivalents.
-- Show windows with `NSWindow.bringToFront()`. Activation is a request macOS
-  may decline, which leaves the window behind other apps.
 - Never ask macOS for the permission at launch. The settings button puts
   one thing on screen per click: where macOS shows a dialog (27.0 to 27.2)
   it asks, and the next click opens the pane; where asking shows nothing
   (27.3) one click asks and opens the pane (`PermissionStep`, in Core).
-- Everything the app asks macOS about the permission — granted, may post
-  events, asking, opening System Settings — is in `Permission.swift`, and
-  nothing about it anywhere else. What differs between macOS versions is
+- Everything the app asks macOS about the permission is in
+  `Permission.swift` (`rules.py`); what differs between macOS versions is
   decided in Core (`PermissionPane`).
 - With `showInDock`, the app is `.regular` only while one of its windows is
   open. Report "open" before bringing the window forward.
@@ -395,14 +379,15 @@ import` in the one file that needs it.
 ## UI rules
 
 The settings and inspector windows are built from system components and laid
-out by the system. No hand-built boxes, grids or fixed sizes.
+out by the system: no hand-built boxes or grids. `rules.py` checks what a
+pattern can (fixed sizes, `DisclosureGroup`, text fields' border, windows
+made only by `HostedWindow`).
 
 - Settings is a grouped `Form`; each gesture is a `Section` of standard
   labelled rows. Explanations go in the section footer.
 - A row never changes height. Whatever appears and disappears (a gesture's
   editor, a warning) is its own row, present or absent.
-- Expanding is a chevron button plus rows; `DisclosureGroup` packs its rows
-  too tightly inside a grouped form.
+- Expanding is a chevron button plus rows.
 - The gesture editor's rows follow one order: what (action); how (keys,
   press); bring to front; resize options; commands.
 - A gesture's summary always states its options in full, defaults included.
@@ -411,10 +396,8 @@ out by the system. No hand-built boxes, grids or fixed sizes.
 - The inspector is one columns-style `Form`, which aligns every label and
   value, plus a `List` for the log. Its rows are constant (dashes when empty)
   and values are truncated rather than allowed to widen the window.
-- Windows are resizable and remember their frame. Hosting controllers use
-  `sizingOptions = [.minSize]` so content never resizes a window.
-- Text fields need `.textFieldStyle(.roundedBorder)`, or prompts look like
-  entered text.
+- Windows are resizable and remember their frame; content never resizes
+  a window.
 - A row is identified by an id, never by its place in the list. Gestures and
   commands have no ids in preferences, so `GestureRow` (Core) makes them, in
   memory only, and `StableIdentity` (Core, tested) carries them from one version of
