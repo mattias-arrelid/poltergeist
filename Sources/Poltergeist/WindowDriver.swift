@@ -207,16 +207,13 @@ final class WindowDriver: Sendable {
           (window, info) = (found, described)
         case .failure(let failure):
           let label = Self.applicationLabel(found.processID)
-          let line =
-            "\(name): ignored, the \(label) window could not be read because \(failure.reason)"
-          if failure == .notPermitted { reportRefusal(line) } else { trace(line) }
+          log("\(name): ignored, the \(label) window could not be read", because: failure)
           return nil
         }
       case .notPermitted(let processID):
         let whose = processID.map { "the \(Self.applicationLabel($0)) window" } ?? "the window"
-        reportRefusal(
-          "\(name): ignored, \(whose) under the pointer cannot be reached because "
-            + AccessibilityFailure.notPermitted.reason)
+        log(
+          "\(name): ignored, \(whose) under the pointer cannot be reached", because: .notPermitted)
         return nil
       case .own:
         // Something of ours that is not a regular window: the menu bar item.
@@ -227,7 +224,7 @@ final class WindowDriver: Sendable {
         return nil
       }
     }
-    let label = info.applicationName ?? "pid \(info.processID)"
+    let label = info.applicationLabel
     guard !info.isFullScreen else {
       trace("\(name): ignored, \(label) window is full screen")
       return nil
@@ -293,8 +290,7 @@ final class WindowDriver: Sendable {
   }
 
   private func finish() {
-    guard let session = session.withLock({ $0 }) else { return }
-    self.session.withLock { $0 = nil }
+    guard let session = session.withLock({ $0.take() }) else { return }
     // The window's own answer; our last request only if it does not give one.
     let frame = session.window.frame ?? session.lastApplied
     Signals.emit(event(.end, gesture: session.gesture, info: session.info, frame: frame))
@@ -355,10 +351,9 @@ final class WindowDriver: Sendable {
       session.lastApplied = target
     }
 
+    // Only `finish()` and `begin` change it, on this queue: it is still there.
     let updated = session
-    self.session.withLock { current in
-      if current != nil { current = updated }
-    }
+    self.session.withLock { $0 = updated }
     if isInspecting.load(ordering: .relaxed) {
       observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
     }
@@ -370,17 +365,19 @@ final class WindowDriver: Sendable {
   private func report(_ failure: AccessibilityFailure?, in session: inout Session) {
     guard let failure, !session.hasReportedFailure else { return }
     session.hasReportedFailure = true
-    let label = session.info.applicationName ?? "pid \(session.info.processID)"
     let verb = session.gesture.operation == .move ? "move" : "resize"
-    let line =
-      "\(session.gesture.label): could not \(verb) the \(label) window because \(failure.reason)"
-    if failure == .notPermitted { reportRefusal(line) } else { trace(line) }
+    log(
+      "\(session.gesture.label): could not \(verb) the \(session.info.applicationLabel) window",
+      because: failure)
   }
 
-  /// A refusal for want of the permission: logged as an error, every time,
-  /// saying where to allow Poltergeist. Other failures (a window that cannot
-  /// be moved, an app that did not answer) are only logged.
-  private func reportRefusal(_ line: String) {
+  /// Logs what did not happen and why. A refusal for want of the permission
+  /// is an error, every time, saying where to allow Poltergeist; other
+  /// failures (an app that did not answer, a window that is gone) are only
+  /// logged.
+  private func log(_ line: String, because failure: AccessibilityFailure) {
+    let line = "\(line) because \(failure.reason)"
+    guard failure == .notPermitted else { return trace(line) }
     traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
   }
 

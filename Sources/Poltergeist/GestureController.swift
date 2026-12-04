@@ -55,12 +55,12 @@ final class GestureController {
   }
 
   /// The driver found nothing to act on for `gesture`: the engine says what
-  /// becomes of its virtual press, the only thing it answers with here.
+  /// becomes of its virtual press.
   private func foundNoWindow(for gesture: WindowGesture, run: Int) {
-    for case .endVirtualPress(let ending) in engine.foundNoWindow(run: run) {
-      endVirtualPress(
-        ending, at: ScreenSpace.pointer, because: "\(gesture.label) has no window to act on")
-    }
+    let effects = engine.foundNoWindow(run: run)
+    guard !effects.isEmpty else { return }
+    trace("\(gesture.label) has no window to act on, so no virtual press either")
+    perform(effects, at: ScreenSpace.pointer, waitingForEnd: false)
   }
 
   func start() {
@@ -239,23 +239,19 @@ final class GestureController {
     }
   }
 
-  /// - Parameter reason: why it ends now, where that is not the gesture's end.
-  private func endVirtualPress(
-    _ ending: PressState.Ending, at pointer: CGPoint, because reason: String? = nil
-  ) {
+  private func endVirtualPress(_ ending: PressState.Ending, at pointer: CGPoint) {
     switch ending {
     case .nothing:
       break
     case .neverStarted:
-      trace(
-        "virtual press never started: \(reason ?? "the click shield was not under the pointer")")
+      trace("virtual press never started")
     case .handedOver:
       trace("virtual press ended: the user's own press takes over")
     case .release:
       // Released whether or not the shield is still on top: a button left
       // down is worse than a stray release, which apps ignore.
       VirtualPress.post(.leftMouseUp, at: pointer)
-      trace(reason.map { "virtual press ended: \($0)" } ?? "virtual press ended")
+      trace("virtual press ended")
     }
   }
 

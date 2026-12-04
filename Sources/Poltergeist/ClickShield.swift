@@ -46,8 +46,11 @@ final class ClickShield {
     guard !isUp || isRebuilt else { return }
     let wasUp = isUp
     isUp = true
-    for window in windows { window.orderFrontRegardless() }
+    // The ids first: the window lookup runs on another thread, and must never
+    // find a shield window it does not know to be ours. (Made with `defer:
+    // false`, the windows have their numbers before they are shown.)
     Self.windowIDs.withLock { $0 = Set(windows.map { CGWindowID($0.windowNumber) }) }
+    for window in windows { window.orderFrontRegardless() }
     trace(wasUp ? "click shield rebuilt for a new screen layout" : "click shield up")
   }
 
