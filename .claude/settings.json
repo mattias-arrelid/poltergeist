@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet --script \"$CLAUDE_PROJECT_DIR/scripts/claude_hook.py\""
+            "command": "hook=\"$CLAUDE_PROJECT_DIR/scripts/claude_hook.py\"; [ ! -f \"$hook\" ] || uv run --quiet --script \"$hook\""
           }
         ]
       }
