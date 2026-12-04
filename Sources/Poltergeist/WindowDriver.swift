@@ -349,10 +349,17 @@ final class WindowDriver: Sendable {
       if answered, step.setsSize { answered = went(window.setSize(step.target.size)) }
       // The application may refuse the size (minimum size, size
       // increments): keep the fixed point pinned regardless.
-      if answered, step.readsBackSize, let actual = window.size,
-        let origin = plan.correctedOrigin(for: actual, asked: step.target)
-      {
-        answered = went(window.setPosition(origin))
+      if answered, step.readsBackSize {
+        switch window.readSize() {
+        case .success(let actual):
+          if let origin = plan.correctedOrigin(for: actual, asked: step.target) {
+            answered = went(window.setPosition(origin))
+          }
+        case .failure(let failure):
+          // A size that cannot be read leaves the window as it was set. Only
+          // an application that did not answer is a reason to stop.
+          if failure == .noAnswer { answered = went(failure) }
+        }
       }
       if answered {
         session.lastApplied = step.target

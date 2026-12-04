@@ -84,6 +84,11 @@ import Testing
     #expect(
       WindowGesture(operation: .nativeMove, modifiers: []).caption.contains(
         "macOS does not wait for them"))
+    // The whole sentence: a moved string once lost its last word.
+    #expect(
+      WindowGesture(operation: .nativeMove, modifiers: []).caption.hasPrefix(
+        "macOS moves the window: hold ⌃⌘, press and hold anywhere in a window, and drag. "
+          + "Poltergeist announces the drag's begin and end like any other gesture.\n\n"))
   }
 
   @Test func theCaptionExplainsAPressOnlyWhereThereIsOne() {

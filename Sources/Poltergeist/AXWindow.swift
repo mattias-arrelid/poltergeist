@@ -65,8 +65,10 @@ struct AXWindow {
   /// a full-screen mode answers to it.
   private static let fullScreenAttribute = "AXFullScreen"
 
-  var size: CGSize? {
-    (try? Self.copy(element, kAXSizeAttribute).get()).flatMap(Self.size(of:))
+  func readSize() -> Result<CGSize, AccessibilityFailure> {
+    Self.copy(element, kAXSizeAttribute).flatMap { value in
+      Self.size(of: value).map(Result.success) ?? .failure(.noValue)
+    }
   }
 
   /// Position and size, asked in one round trip.
@@ -77,9 +79,6 @@ struct AXWindow {
     else { return nil }
     return CGRect(origin: position, size: size)
   }
-
-  var canMove: Bool { isSettable(kAXPositionAttribute) }
-  var canResize: Bool { isSettable(kAXSizeAttribute) }
 
   /// Makes this the focused window of the frontmost app, as clicking it
   /// would, and waits briefly for that to take effect.
@@ -165,6 +164,13 @@ struct AXWindow {
       return .failure(.noValue)
     }
     let frame = CGRect(origin: position, size: size)
+    // An application that stops answering here is one that did not answer,
+    // not a window that cannot be moved. Any other failure means no.
+    let canMove = isSettable(kAXPositionAttribute)
+    let canResize = isSettable(kAXSizeAttribute)
+    for answer in [canMove, canResize] {
+      if case .failure(.noAnswer) = answer { return .failure(.noAnswer) }
+    }
     let pid = processID
     let application = NSRunningApplication(processIdentifier: pid)
     return .success(
@@ -175,8 +181,8 @@ struct AXWindow {
         title: (try? values[2].get()) as? String,
         windowID: windowID,
         frame: frame,
-        canMove: canMove,
-        canResize: canResize,
+        canMove: (try? canMove.get()) ?? false,
+        canResize: (try? canResize.get()) ?? false,
         isFullScreen: (try? values[3].get()) as? Bool ?? false,
         lookup: lookup
       ))
@@ -340,10 +346,11 @@ struct AXWindow {
 
   // MARK: Helpers
 
-  private func isSettable(_ name: String) -> Bool {
+  private func isSettable(_ name: String) -> Result<Bool, AccessibilityFailure> {
     var settable: DarwinBoolean = false
-    return AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success
-      && settable.boolValue
+    let error = AXUIElementIsAttributeSettable(element, name as CFString, &settable)
+    if let failure = AccessibilityFailure(error) { return .failure(failure) }
+    return .success(settable.boolValue)
   }
 
   private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

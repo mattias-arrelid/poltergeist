@@ -97,6 +97,16 @@ import Testing
     #expect(session.hold([]) == [.end, .lowerShield])
   }
 
+  /// The keys came up before the driver said it found no window: the
+  /// release is already posted, and must not be posted twice.
+  @Test func noWindowAfterTheGestureEndedPostsNothing() {
+    var session = Session(gestures: [Self.move])
+    _ = session.hold(Self.keys)
+    _ = session.feed(.pointerMoved)
+    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(session.engine.foundNoWindow(run: session.engine.run) == [])
+  }
+
   @Test func noWindowForAnEarlierGestureLeavesTheCurrentOneAlone() {
     // The driver answers from its own queue: by the time it says a gesture
     // found nothing, the keys may have moved on to another.
@@ -336,6 +346,26 @@ import Testing
     session.realPress = false
     #expect(session.feed(.release) == [.end])
     #expect(!session.engine.isShieldUp)
+  }
+
+  /// A native move and a press-and-hold gesture on the same keys: the
+  /// first in the list decides, for the shield as for the gesture.
+  @Test func aNativeMoveListedFirstTakesThePressFromAResizeOnTheSameKeys() {
+    var session = Session(gestures: [Self.native, Self.resize])
+    #expect(session.hold(Self.keys) == [])
+    session.realPress = true
+    _ = session.feed(.press)
+    #expect(session.feed(.pointerDragged).contains(.begin(Self.native, onSameWindow: false)))
+    #expect(!session.engine.isShieldUp)
+  }
+
+  @Test func aResizeListedFirstTakesThePressFromANativeMoveOnTheSameKeys() {
+    var session = Session(gestures: [Self.resize, Self.native])
+    #expect(session.hold(Self.keys) == [.raiseShield])
+    session.realPress = true
+    _ = session.feed(.press)
+    #expect(session.feed(.pointerDragged).contains(.begin(Self.resize, onSameWindow: false)))
+    #expect(session.engine.isShieldUp)
   }
 
   // MARK: Stopping
