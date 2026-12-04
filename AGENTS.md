@@ -89,11 +89,10 @@ Commits.
   for what the user set up and went wrong (a command that failed, a gesture
   macOS refused for want of the permission): the inspector keeps those while
   it is closed too, and the menu bar icon carries a warning sign until the
-  inspector is opened. Refusals are reported once until a window is read
-  again (`RefusalAlarm`, in Core), so a user without the permission gets one
-  error, not one per gesture. While the permission is missing the icon
-  carries the warning sign too, and the menu's first item opens Settings; no
-  window opens by itself.
+  inspector is opened. Every refused gesture is an error (refused moves and
+  resizes within one gesture are one). While the permission is missing the
+  icon carries the warning sign too, and the menu's first item opens
+  Settings; no window opens by itself.
   A message passed to `trace()` or `traceDetail()` is evaluated only while
   the log goes somewhere, so it never does anything itself: act first, then
   trace the result. With `focus()` inside a `trace()`, windows were brought

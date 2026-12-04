@@ -76,9 +76,6 @@ final class WindowDriver: Sendable {
   /// The window the flight in progress acts on (see `GestureTracker`): that
   /// of its last gesture to find one. Only touched on `queue`.
   private let flight = Mutex<Flight?>(nil)
-  /// Whether a refusal for want of the permission is news (`RefusalAlarm`).
-  /// Only touched on `queue`.
-  private let refusals = Mutex(RefusalAlarm())
   private let observer: @Sendable (Event) -> Void
 
   /// While set, every update is read back and reported — one extra
@@ -187,7 +184,6 @@ final class WindowDriver: Sendable {
         switch found.describe(lookup: lookup) {
         case .success(let described):
           (window, info) = (found, described)
-          refusals.withLock { $0.succeeded() }
         case .failure(let failure):
           let label = Self.applicationLabel(found.processID)
           let line =
@@ -357,16 +353,11 @@ final class WindowDriver: Sendable {
     if failure == .notPermitted { reportRefusal(line) } else { trace(line) }
   }
 
-  /// A refusal for want of the permission: logged as an error, saying where
-  /// to allow Poltergeist, the first time; after that a plain line, until
-  /// something has worked again (`RefusalAlarm`). Other failures (a window
-  /// that cannot be moved, an app that did not answer) are only logged.
+  /// A refusal for want of the permission: logged as an error, every time,
+  /// saying where to allow Poltergeist. Other failures (a window that cannot
+  /// be moved, an app that did not answer) are only logged.
   private func reportRefusal(_ line: String) {
-    if refusals.withLock({ $0.refused() }) {
-      traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
-    } else {
-      trace(line)
-    }
+    traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
   }
 
   private static func applicationLabel(_ processID: pid_t) -> String {
