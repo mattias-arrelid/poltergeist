@@ -84,6 +84,17 @@ final class ClickShield {
     return WindowList.isFrontmost(ids, at: point, in: windows, seeThrough: Set(voiceOver))
   }
 
+  /// For the log, when a virtual press has waited: whose window is above
+  /// the shield at `point`, or nil if the shield is not there at all yet.
+  func applicationInFront(at point: CGPoint) -> String? {
+    let ids = Self.windowIDs.withLock { $0 }
+    let here = AXWindow.onScreenWindows().filter { $0.bounds.contains(point) }
+    guard here.contains(where: { ids.contains($0.id) }),
+      let first = here.first, !ids.contains(first.id)
+    else { return nil }
+    return WindowDriver.applicationLabel(first.processID)
+  }
+
   private static let voiceOverBundleIdentifier = "com.apple.VoiceOver"
 
   private static func makeWindow(frame: CGRect) -> NSWindow {

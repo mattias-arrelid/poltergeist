@@ -32,6 +32,12 @@ final class GestureController {
   private static let tickInterval: TimeInterval = 1.0 / 60
   /// Whether to stop believing `lastHeld`; see `tick()`.
   private var standDown = StandDown()
+  /// While a virtual press waits for the shield: which run, since when, and
+  /// whether the wait has been logged. For the log only.
+  private var pressWait: (run: Int, since: ContinuousClock.Instant, isLogged: Bool)?
+  /// How long a virtual press waits before the log says what is in its way.
+  /// A tick or two is usual: the shield has just been ordered front.
+  private static let pressWaitWorthLogging: Duration = .milliseconds(100)
 
   /// For the detailed log: what was last logged, so only changes are.
   private var lastLoggedEventType: NSEvent.EventType?
@@ -209,7 +215,11 @@ final class GestureController {
       case .tryVirtualPress:
         // Only once the system confirms the shield is what lies under the
         // pointer, so the press cannot click anything else.
-        guard shield.isFrontmost(at: pointer) else { continue }
+        guard shield.isFrontmost(at: pointer) else {
+          noteVirtualPressWaits(at: pointer)
+          continue
+        }
+        pressWait = nil
         VirtualPress.post(.leftMouseDown, at: pointer)
         engine.virtualPressPosted()
         // Posted either way: macOS's answer to the question is not known to
@@ -239,6 +249,24 @@ final class GestureController {
         }
       }
     }
+  }
+
+  /// Logs, once per gesture, a virtual press that has waited for the shield
+  /// longer than usual, with whose window is in the way. Otherwise a press
+  /// that never comes would leave no trace.
+  private func noteVirtualPressWaits(at pointer: CGPoint) {
+    let now = ContinuousClock.now
+    guard let wait = pressWait, wait.run == engine.run else {
+      pressWait = (engine.run, now, false)
+      return
+    }
+    guard !wait.isLogged, now - wait.since >= Self.pressWaitWorthLogging else { return }
+    pressWait?.isLogged = true
+    let inFront = shield.applicationInFront(at: pointer)
+    trace(
+      "virtual press waiting: "
+        + (inFront.map { "a window of \($0) is above the click shield" }
+          ?? "the click shield is not under the pointer yet"))
   }
 
   private func endVirtualPress(_ ending: PressState.Ending, at pointer: CGPoint) {

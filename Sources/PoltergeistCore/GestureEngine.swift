@@ -30,7 +30,8 @@ public struct GestureEngine: Sendable {
     case raiseShield
     case lowerShield
     /// Post the virtual press if the shield is certain to catch it, and say
-    /// so with `virtualPressPosted()`. Repeated until that happens.
+    /// so with `virtualPressPosted()`. Asked for when the gesture begins,
+    /// then on every tick until that happens.
     case tryVirtualPress
     /// The virtual press is over; post a release if the ending says so.
     case endVirtualPress(PressState.Ending)
@@ -121,7 +122,6 @@ public struct GestureEngine: Sendable {
       case .beginOnSameWindow(let gesture):
         begin(gesture, onSameWindow: true, &effects)
       case .update:
-        if press.virtual == .pending { effects.append(.tryVirtualPress) }
         effects.append(.update)
       case .end:
         // Release first: tools watching the drag settle on the release, and
@@ -129,6 +129,13 @@ public struct GestureEngine: Sendable {
         endVirtualPress(&effects)
         effects.append(.end)
       }
+    }
+
+    // A virtual press the shield was not yet ready for is tried again on
+    // each tick, moving or not, and not on every event as well: each try
+    // reads the whole window list on the main thread.
+    if case .tick = input, press.virtual == .pending, !effects.contains(.tryVirtualPress) {
+      effects.append(.tryVirtualPress)
     }
 
     // The shield stays while a press that we must catch is possible or in

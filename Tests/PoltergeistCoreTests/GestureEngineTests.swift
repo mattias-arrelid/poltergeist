@@ -146,10 +146,15 @@ import Testing
         .raiseShield, .tryVirtualPress, .begin(Self.move, onSameWindow: false),
       ])
     #expect(session.engine.press.virtual == .pending)
-    // Asked for again with every movement until it is posted.
-    #expect(session.feed(.pointerMoved) == [.tryVirtualPress, .update])
+    // Asked for again on every tick, moving or not, until it is posted; not
+    // on every event as well.
+    #expect(session.feed(.pointerMoved) == [.update])
+    #expect(session.feed(.tick(pointerMoved: false)) == [.tryVirtualPress])
+    #expect(session.feed(.tick(pointerMoved: true)) == [.update, .tryVirtualPress])
     session.shieldCatches = true
-    #expect(session.feed(.pointerMoved) == [.tryVirtualPress, .update])
+    #expect(session.feed(.tick(pointerMoved: false)) == [.tryVirtualPress])
+    #expect(session.engine.press.virtual == .down)
+    #expect(session.feed(.tick(pointerMoved: false)) == [])
     #expect(session.feed(.pointerMoved) == [.update])
   }
 
