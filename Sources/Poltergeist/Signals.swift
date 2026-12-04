@@ -35,7 +35,7 @@ enum Signals {
   private static func run(_ command: String, for event: GestureEvent) {
     let extra = event.environment
     var environment = ProcessInfo.processInfo.environment
-    let path = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+    let path = environment["PATH"] ?? _PATH_STDPATH
     environment["PATH"] = (extraPath + [path]).joined(separator: ":")
     environment.merge(extra) { _, new in new }
 

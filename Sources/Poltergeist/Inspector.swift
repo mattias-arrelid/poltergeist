@@ -309,9 +309,7 @@ private struct GestureFacts: View {
 
   private func got(_ session: SessionSnapshot) -> String? {
     guard let actual = session.actualFrame else { return nil }
-    let refused =
-      abs(actual.width - session.targetFrame.width) > 0.5
-      || abs(actual.height - session.targetFrame.height) > 0.5
+    let refused = !ResizeGeometry.took(actual.size, asked: session.targetFrame.size)
     return InspectorText.rect(actual) + (refused ? "  (size refused)" : "")
   }
 }

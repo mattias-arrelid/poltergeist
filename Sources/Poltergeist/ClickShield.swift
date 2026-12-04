@@ -163,5 +163,9 @@ enum VirtualPress {
 
   /// Whether the system reports a press right now — the same
   /// question other tools ask.
-  static var systemReportsPress: Bool { NSEvent.pressedMouseButtons & 1 == 1 }
+  static var systemReportsPress: Bool { NSEvent.pressedMouseButtons & primaryButton != 0 }
+
+  /// The primary (left) button's bit in `NSEvent.pressedMouseButtons`: bit
+  /// 0, as its documentation says. The SDK has no name for it.
+  private static let primaryButton = 1 << 0
 }

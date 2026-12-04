@@ -126,8 +126,20 @@ public enum ShellCommand {
     _ = drain(readEnd, into: &output)
 
     if timedOut { return result(.timedOut, output) }
-    let signal = status & 0x7f
-    return result(signal == 0 ? .exited((status >> 8) & 0xff) : .signalled(signal), output)
+    let signal = WaitStatus.terminationSignal(status)
+    return result(
+      signal == 0 ? .exited(WaitStatus.exitStatus(status)) : .signalled(signal), output)
+  }
+
+  /// How `<sys/wait.h>` reads a wait status, with macros Swift does not
+  /// import: `_WSTATUS` and `WTERMSIG` (the low seven bits), `WEXITSTATUS`
+  /// (the next eight). Without `WUNTRACED`, a shell we wait for has exited or
+  /// was ended by a signal; it is never reported stopped.
+  enum WaitStatus {
+    /// The signal that ended the process; 0 if it exited.
+    static func terminationSignal(_ status: Int32) -> Int32 { status & 0o177 }
+    /// The status the process exited with.
+    static func exitStatus(_ status: Int32) -> Int32 { (status >> 8) & 0xff }
   }
 
   // MARK: Spawning
