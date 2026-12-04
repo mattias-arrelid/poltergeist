@@ -199,7 +199,19 @@ import` in the one file that needs it.
   (declared in `Sources/AXPrivate`, in C, so that Swift imports it like any
   other function; not with `@_silgen_name`, which would call it with Swift's
   calling convention), as in every other window manager; the public API has
-  no way to get it. It is the only private call.
+  no way to get it. It is one of two private calls.
+- Whether the permission is granted now is asked of tccd, with the private
+  `TCCAccessCheckAuditToken` (`Permission.isGranted`), looked up at run time
+  with `dlsym` and called through a `@convention(c)` type, so that the app
+  still starts if it is gone and falls back on `AXIsProcessTrusted()`. That
+  one answers from a cache in this process which System Settings refreshes
+  before tccd has written the change, and `tccutil reset` not at all: it
+  said yes for a whole run in which every call was refused. The status is
+  re-read when tccd posts the undocumented Darwin notification
+  `com.apple.tcc.access.changed`, after every change to any permission.
+  tccd's PostEvent entry is not asked: the Accessibility grant also allows
+  posting, and with no PostEvent entry tccd says no while
+  `CGPreflightPostEventAccess()` rightly says yes.
 - Never ask `AXIsProcessTrusted()` whether to make an Accessibility call:
   make it, and read its `AXError` (`AccessibilityFailure`, in Core). From
   macOS 27.3 the permission can cover some applications and not others, and
