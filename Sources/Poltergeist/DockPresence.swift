@@ -34,14 +34,13 @@ final class DockPresence {
     if policy == .regular { NSApp.activate() }
   }
 
-  /// Observation fires once per registration, so re-register after each change.
+  /// Applies every change of the setting, for as long as the app runs.
   private func observeSettings() {
-    withObservationTracking {
-      _ = settings.showInDock
-    } onChange: { [weak self] in
-      Task { @MainActor in
-        self?.apply()
-        self?.observeSettings()
+    let changes = Observations { [settings] in settings.showInDock }
+    Task { [weak self] in
+      for await _ in changes {
+        guard let self else { return }
+        self.apply()
       }
     }
   }
