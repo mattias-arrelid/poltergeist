@@ -69,7 +69,10 @@ func runApp() -> Never {
 func testSignal(keys: String?) {
   let settings = AppSettings()
   let modifiers = keys.flatMap(ModifierSet.init(string:))
-  guard let gesture = settings.gestures.first(where: { $0.modifiers == modifiers }) else {
+  // The one that would fire: the first enabled gesture with those keys, as
+  // in the engine. A disabled one only if there is no enabled one.
+  let matching = settings.gestures.filter { $0.modifiers == modifiers }
+  guard let gesture = matching.first(where: \.isEnabled) ?? matching.first else {
     let known = settings.gestures.map(\.keys).joined(separator: ", ")
     FileHandle.standardError.write(
       Data("usage: Poltergeist --test-signal <keys>   (configured: \(known))\n".utf8))
