@@ -27,9 +27,11 @@ final class GestureController {
   private var lastTickPointer = CGPoint.zero
   /// Runs while the shield is up; see `tick()`.
   private var shieldTimer: Timer?
-  /// When both of the system's key-state sources first agreed that no
-  /// modifier is held although we think one is; see `tick()`.
-  private var noKeysSince: Date?
+  /// How often `tick()` runs: as often as a display refreshes, so a window
+  /// moved by the timer moves as smoothly as one moved by events.
+  private static let tickInterval: TimeInterval = 1.0 / 60
+  /// Whether to stop believing `lastHeld`; see `tick()`.
+  private var standDown = StandDown()
 
   /// For the detailed log: what was last logged, so only changes are.
   private var lastLoggedEventType: NSEvent.EventType?
@@ -163,15 +165,9 @@ final class GestureController {
     // only during a click on the menu bar icon that it lagged.)
     let live = ModifierSet(CGEventSource.flagsState(.combinedSessionState))
       .union(ModifierSet(NSEvent.modifierFlags))
-    if live.isEmpty, !lastHeld.isEmpty {
-      let since = noKeysSince ?? Date()
-      noKeysSince = since
-      if Date().timeIntervalSince(since) > 1 {
-        trace("no modifier keys are held any more; standing down")
-        lastHeld = []
-      }
-    } else {
-      noKeysSince = nil
+    if standDown.shouldStandDown(believed: lastHeld, reported: live, at: .now) {
+      trace("no modifier keys are held any more; standing down")
+      lastHeld = []
     }
 
     feed(.tick(pointerMoved: moved), held: lastHeld)
@@ -261,7 +257,7 @@ final class GestureController {
     shield.raise()
     guard shieldTimer == nil else { return }
     lastTickPointer = ScreenSpace.pointer
-    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
     }
     RunLoop.main.add(timer, forMode: .common)
@@ -271,7 +267,7 @@ final class GestureController {
   private func lowerShield() {
     shieldTimer?.invalidate()
     shieldTimer = nil
-    noKeysSince = nil
+    standDown.reset()
     shield.lower()
   }
 

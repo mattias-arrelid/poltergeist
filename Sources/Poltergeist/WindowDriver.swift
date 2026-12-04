@@ -320,9 +320,7 @@ final class WindowDriver: Sendable {
         report(window.setSize(target.size), in: &session)
         // The application may refuse the size (minimum size, size
         // increments). Keep the fixed point pinned regardless.
-        if let actual = window.size,
-          abs(actual.width - target.width) > 0.5 || abs(actual.height - target.height) > 0.5
-        {
+        if let actual = window.size, !ResizeGeometry.took(actual, asked: target.size) {
           let corrected = ResizeGeometry.anchoredFrame(
             start: session.startFrame, corner: session.corner, size: actual, mode: mode)
           report(window.setPosition(corrected.origin), in: &session)

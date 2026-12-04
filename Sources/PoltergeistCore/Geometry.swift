@@ -24,6 +24,15 @@ public enum Corner: String, Sendable, CaseIterable {
 }
 
 public enum ResizeGeometry {
+  /// Whether an application took the size it was asked for. Within half a
+  /// point: applications round the frames they take.
+  public static func took(_ size: CGSize, asked target: CGSize) -> Bool {
+    abs(size.width - target.width) <= sizeTolerance
+      && abs(size.height - target.height) <= sizeTolerance
+  }
+
+  static let sizeTolerance: CGFloat = 0.5
+
   /// Lower bound we apply ourselves; applications enforce their own (larger) minimum.
   public static let minimumSize = CGSize(width: 40, height: 40)
 
