@@ -221,23 +221,12 @@ private struct InputSection: View {
       Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
       Fact("Press", state.press)
       Fact("Selects", state.candidate?.label ?? "—")
-      Fact("State", stateText)
+      Fact(
+        "State",
+        InspectorText.state(
+          active: state.active, selected: state.candidate, hasSession: state.session != nil))
     } header: {
       Heading("Input")
-    }
-  }
-
-  private var stateText: String {
-    guard let active = state.active else {
-      return state.candidate == nil ? "idle" : "armed — waiting for pointer movement"
-    }
-    guard state.session != nil else {
-      return "\(active.operation.rawValue) requested, no usable window"
-    }
-    return switch active.operation {
-    case .move: "moving"
-    case .resize: "resizing"
-    case .nativeMove: "macOS is moving the window"
     }
   }
 }
@@ -249,12 +238,12 @@ private struct WindowSection: View {
   var body: some View {
     Section {
       let window = state.underPointer
-      Fact("Application", window.map(application) ?? placeholder)
+      Fact("Application", window?.applicationDescription ?? placeholder)
       Fact("Title", window?.title?.ifEmpty("—") ?? "—")
       Fact("Process ID", window.map { String($0.processID) } ?? "—")
       Fact("Window ID", window.map { $0.windowID.map(String.init) ?? "unknown" } ?? "—")
       Fact("Frame", window.map { InspectorText.rect($0.frame) } ?? "—")
-      Fact("Can", window.map(capabilities) ?? "—")
+      Fact("Can", window?.capabilities ?? "—")
       Fact("Found by", window?.lookup.rawValue ?? "—")
     } header: {
       Heading("Window under pointer")
@@ -263,19 +252,6 @@ private struct WindowSection: View {
 
   private var placeholder: String {
     status.isGranted ? "— no window here" : "— needs the permission"
-  }
-
-  private func application(_ window: WindowInfo) -> String {
-    [window.applicationName, window.bundleIdentifier.map { "(\($0))" }]
-      .compactMap { $0 }.joined(separator: " ").ifEmpty("pid \(window.processID)")
-  }
-
-  private func capabilities(_ window: WindowInfo) -> String {
-    if window.isFullScreen { return "nothing — full screen" }
-    let abilities = [window.canMove ? "move" : nil, window.canResize ? "resize" : nil].compactMap {
-      $0
-    }
-    return abilities.isEmpty ? "nothing — fixed window" : abilities.joined(separator: ", ")
   }
 }
 
@@ -292,28 +268,16 @@ private struct GestureFacts: View {
       Fact("Press", gesture.map { ($0.requiresPress ? .held : $0.press).displayName } ?? "—")
       Fact("Dragging", session?.corner?.displayName ?? "—")
       Fact("Mode", session?.corner == nil ? "—" : gesture?.resizeMode.phrase ?? "—")
-      Fact("Pointer Δ", session.map(pointerDelta) ?? "—")
+      Fact("Pointer Δ", session?.pointerDelta ?? "—")
       Fact("Start", session.map { InspectorText.rect($0.startFrame) } ?? "—")
       Fact("Asked for", session.map { InspectorText.rect($0.targetFrame) } ?? "—")
-      Fact("Got", session.flatMap(got) ?? "—")
+      Fact("Got", session?.actualDescription ?? "—")
       // Always drawn — an empty window outline before the first gesture.
       GestureDiagram(session: session, isLive: state.session != nil)
         .frame(width: 130, height: 96)
     } header: {
       Heading(state.session != nil ? "Current gesture" : "Last gesture")
     }
-  }
-
-  private func pointerDelta(_ session: SessionSnapshot) -> String {
-    let dx = Int((session.pointer.x - session.startPointer.x).rounded())
-    let dy = Int((session.pointer.y - session.startPointer.y).rounded())
-    return "\(dx), \(dy)"
-  }
-
-  private func got(_ session: SessionSnapshot) -> String? {
-    guard let actual = session.actualFrame else { return nil }
-    let refused = !ResizeGeometry.took(actual.size, asked: session.targetFrame.size)
-    return InspectorText.rect(actual) + (refused ? "  (size refused)" : "")
   }
 }
 
@@ -372,16 +336,6 @@ private struct LogPanel: View {
   }
 }
 
-// MARK: - Building blocks
-
-/// The general pasteboard, for the windows' Copy buttons.
-enum Pasteboard {
-  static func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-  }
-}
-
 /// A section's title, set apart from the section above it.
 private struct Heading: View {
   let title: String
@@ -420,16 +374,6 @@ private struct Fact: View {
       // what one is watching.
       Text(label).foregroundStyle(.secondary)
     }
-  }
-}
-
-private enum InspectorText {
-  static func point(_ point: CGPoint) -> String {
-    "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
-  }
-
-  static func rect(_ rect: CGRect) -> String {
-    "\(point(rect.origin))  \(Int(rect.width.rounded()))×\(Int(rect.height.rounded()))"
   }
 }
 
@@ -474,8 +418,4 @@ private struct GestureDiagram: View {
     // A picture of what the rows above it say in words.
     .accessibilityHidden(true)
   }
-}
-
-extension String {
-  fileprivate func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
 }

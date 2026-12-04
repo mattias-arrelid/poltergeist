@@ -79,7 +79,7 @@ Commits.
   Device Control and Data Access on 27.0 to 27.2, System & App Protection
   Override from 27.3. Copy never sends the user to "Accessibility".
 - The UI calls `nativeMove` "macOS built-in move". The wording the windows
-  use lives in `DisplayNames.swift`; logs and command line output use the
+  use lives in `DisplayNames.swift`, out of the views and tested; logs and command line output use the
   preference spellings (`WindowGesture.label`).
 - `trace()` is the app's one log. It goes to the inspector while that is
   open, to stderr with `POLTERGEIST_DEBUG=1`, and to the macOS unified log
@@ -386,8 +386,8 @@ out by the system. No hand-built boxes, grids or fixed sizes.
 - Text fields need `.textFieldStyle(.roundedBorder)`, or prompts look like
   entered text.
 - A row is identified by an id, never by its place in the list. Gestures and
-  commands have no ids in preferences, so `GestureRow` makes them, in memory
-  only, and `StableIdentity` (Core, tested) carries them from one version of
+  commands have no ids in preferences, so `GestureRow` (Core) makes them, in
+  memory only, and `StableIdentity` (Core, tested) carries them from one version of
   the list to the next: an unchanged or edited item keeps its id, also when
   the list is rewritten by `defaults write`. View state (expanded, flashing,
   awaiting deletion) is keyed by id, and bindings look the row up by id.

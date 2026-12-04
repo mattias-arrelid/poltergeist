@@ -209,17 +209,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     return icon
   }
 
-  /// Observation fires once per registration, so re-register after each change.
+  /// Updates the icon after every change to what it shows, for as long as
+  /// the app runs.
   private func observeSettings() {
-    withObservationTracking {
-      _ = settings.enabled
-      _ = settings.showMenuBarIcon
-      _ = inspector.unseenErrors
-      _ = status.isGranted
-    } onChange: { [weak self] in
-      Task { @MainActor in
-        self?.update()
-        self?.observeSettings()
+    let changes = Observations { [settings, inspector, status] in
+      (settings.enabled, settings.showMenuBarIcon, inspector.unseenErrors, status.isGranted)
+    }
+    Task { [weak self] in
+      for await _ in changes {
+        guard let self else { return }
+        self.update()
       }
     }
   }

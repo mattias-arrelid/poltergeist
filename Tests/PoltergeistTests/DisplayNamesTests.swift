@@ -1,3 +1,4 @@
+import CoreGraphics
 import PoltergeistCore
 import Testing
 
@@ -29,6 +30,12 @@ import Testing
     #expect(state.permissionStep(isGranted: false) == .openSettings)
   }
 
+  @Test func everyModifierHasAKeyCap() {
+    for entry in ModifierSet.ordered {
+      #expect(ModifierSet.keyCaps[entry.modifier] != nil, "\(entry.name)")
+    }
+  }
+
   @Test func theIconSaysWhichListToDragItInto() {
     #expect(
       PermissionPane.deviceControlAndDataAccess.dragInstruction
@@ -37,5 +44,102 @@ import Testing
     #expect(
       PermissionPane.systemAndAppProtectionOverride.dragHint
         == "Drag into the System & App Protection Override list in System Settings")
+  }
+
+  // MARK: Gesture summary and caption
+
+  /// The UI rule: a summary states every option, defaults included.
+  @Test func aSummaryStatesEveryOptionDefaultsIncluded() {
+    #expect(
+      WindowGesture(operation: .move, modifiers: [.fn]).summary
+        == "Moves the window under the pointer · no press · not brought to front")
+    #expect(
+      WindowGesture(
+        operation: .resize, modifiers: [.fn], resizeFromNearestCorner: true,
+        resizeMode: .symmetric, press: .virtual
+      ).summary
+        == "Resizes from the nearest corner, around the center · virtual press · brings to front")
+    #expect(
+      WindowGesture(operation: .resize, modifiers: [.fn]).summary
+        == "Resizes from the bottom-right corner, freely · no press · not brought to front")
+  }
+
+  @Test func aNativeMoveSummaryHasNoOptionsMacOSDecides() {
+    #expect(
+      WindowGesture(operation: .nativeMove, modifiers: []).summary
+        == "macOS moves the window while you drag it")
+  }
+
+  @Test func aSummaryCountsOnlyCommandsWithSomethingToRun() {
+    let gesture = WindowGesture(
+      operation: .move, modifiers: [.fn],
+      commands: [GestureCommand(on: .begin, run: "true"), GestureCommand(on: .end, run: "")])
+    #expect(gesture.summary.hasSuffix(" · runs 1 command"))
+  }
+
+  @Test func theCaptionSaysWhetherBeginCommandsAreWaitedFor() {
+    #expect(
+      WindowGesture(operation: .move, modifiers: [.fn]).caption.contains(
+        "finish before the window starts following the pointer"))
+    #expect(
+      WindowGesture(operation: .nativeMove, modifiers: []).caption.contains(
+        "macOS does not wait for them"))
+  }
+
+  @Test func theCaptionExplainsAPressOnlyWhereThereIsOne() {
+    #expect(!WindowGesture(operation: .move, modifiers: [.fn]).caption.contains("Press:"))
+    #expect(
+      WindowGesture(operation: .move, modifiers: [.fn], press: .held).caption.contains(
+        "You press and hold yourself"))
+  }
+
+  // MARK: Inspector
+
+  @Test func theStateRowFollowsTheGesture() {
+    let move = WindowGesture(operation: .move, modifiers: [.fn])
+    #expect(InspectorText.state(active: nil, selected: nil, hasSession: false) == "idle")
+    #expect(
+      InspectorText.state(active: nil, selected: move, hasSession: false)
+        == "armed — waiting for pointer movement")
+    #expect(
+      InspectorText.state(active: move, selected: move, hasSession: false)
+        == "move requested, no usable window")
+    #expect(InspectorText.state(active: move, selected: move, hasSession: true) == "moving")
+  }
+
+  private func window(
+    name: String? = "Editor", fullScreen: Bool = false, canMove: Bool = true,
+    canResize: Bool = true
+  ) -> WindowInfo {
+    WindowInfo(
+      processID: 1234, bundleIdentifier: name.map { _ in "com.example.editor" },
+      applicationName: name, title: nil, windowID: nil, frame: .zero, canMove: canMove,
+      canResize: canResize, isFullScreen: fullScreen, lookup: .hitTest)
+  }
+
+  @Test func theApplicationIsNamedOrElseItsProcess() {
+    #expect(window().applicationDescription == "Editor (com.example.editor)")
+    #expect(window(name: nil).applicationDescription == "pid 1234")
+  }
+
+  @Test func whatAWindowAllows() {
+    #expect(window().capabilities == "move, resize")
+    #expect(window(canResize: false).capabilities == "move")
+    #expect(window(canMove: false, canResize: false).capabilities == "nothing — fixed window")
+    #expect(window(fullScreen: true).capabilities == "nothing — full screen")
+  }
+
+  @Test func aRefusedSizeIsSaid() {
+    let asked = CGRect(x: 10, y: 20, width: 300, height: 200)
+    var session = SessionSnapshot(
+      gesture: WindowGesture(operation: .resize, modifiers: [.fn]), window: window(),
+      corner: .bottomRight, startFrame: asked, startPointer: .zero,
+      pointer: CGPoint(x: 5.4, y: -3.6), targetFrame: asked, actualFrame: nil)
+    #expect(session.actualDescription == nil)
+    #expect(session.pointerDelta == "5, -4")
+    session.actualFrame = asked
+    #expect(session.actualDescription == "10, 20  300×200")
+    session.actualFrame = CGRect(x: 10, y: 20, width: 320, height: 200)
+    #expect(session.actualDescription == "10, 20  320×200  (size refused)")
   }
 }
