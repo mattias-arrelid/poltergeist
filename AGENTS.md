@@ -28,9 +28,14 @@ Commits.
 
 ## Layout
 
-- `Sources/PoltergeistCore` — pure, unit-tested logic. No AppKit or
-  Accessibility imports; anything that can be decided without touching a real
-  window belongs here, with tests. `GestureEngine` makes every decision about
+- `Sources/PoltergeistCore` — pure, unit-tested logic. Core makes no system
+  calls, so its tests run anywhere: without a window server, without the
+  permission, the same every time. That is kept by what it imports: no
+  AppKit or Accessibility (ApplicationServices), and nothing from
+  CoreGraphics beyond its geometry types. A system type Core would need
+  (`AXError`) is converted in the app, into a Core type of its own
+  (`AccessibilityFailure`). Anything that can be decided without touching a
+  real window belongs here, with tests. `GestureEngine` makes every decision about
   gestures (observations in, effects out), built on `GestureTracker` (which
   gesture, flights) and `PressState` (virtual and real press). `ShellCommand`
   runs a gesture's commands; it is here, although it starts processes, so
@@ -168,6 +173,15 @@ behaviour is reproduced first as a `GestureEngineTests` sequence — the
 detailed log of a session (Inspector → Detailed → Copy) reads almost line for
 line as one — and fixed in Core.
 
+**No magic numbers.** A value the system defines is written by the name the
+system gives it (`AXError.apiDisabled`, `kAXPositionAttribute`), never as
+its number or string. Where Core cannot import the name, the conversion is
+done in the app, where it can. Where the SDK has no name for a value
+(`AXFullScreen`, `AXEnhancedUserInterface`), it gets a named constant of our
+own, with a comment saying the SDK has none. A C global that Swift 6 calls
+not concurrency-safe is still used by name, through `@preconcurrency
+import` in the one file that needs it.
+
 **Threads and Accessibility**
 
 - Never make Accessibility calls about our own process off the main thread.
@@ -179,6 +193,12 @@ line as one — and fixed in Core.
   other function; not with `@_silgen_name`, which would call it with Swift's
   calling convention), as in every other window manager; the public API has
   no way to get it. It is the only private call.
+- Never ask `AXIsProcessTrusted()` whether to make an Accessibility call:
+  make it, and read its `AXError` (`AccessibilityFailure`, in Core). From
+  macOS 27.3 the permission can cover some applications and not others, and
+  only the answer to the call says which. `AXIsProcessTrusted()` is for
+  telling the user, not for deciding. A refused move or resize is logged once
+  per gesture, and the gesture goes on.
 - While a gesture runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
   and back on after the end commands. Chromium and Electron apps draw frames
