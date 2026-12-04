@@ -293,13 +293,13 @@ struct SettingsView: View {
   /// as the content of a labelled row, the label sat at the icon's top.
   private func dragIntoSettingsRow(_ application: URL) -> some View {
     Label {
-      Text("Not in the list? Drag Poltergeist into it.")
+      Text(Permission.pane.dragInstruction)
     } icon: {
       Image(nsImage: NSWorkspace.shared.icon(forFile: application.path))
         .onDrag { NSItemProvider(object: application as NSURL) }
-        .help("Drag into the list in System Settings")
+        .help(Permission.pane.dragHint)
         .accessibilityLabel("Poltergeist")
-        .accessibilityHint("Drag into the list in System Settings")
+        .accessibilityHint(Permission.pane.dragHint)
     }
   }
 }
