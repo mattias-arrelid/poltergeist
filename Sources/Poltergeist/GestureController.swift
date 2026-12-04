@@ -214,11 +214,13 @@ final class GestureController {
         engine.virtualPressPosted()
         // Posted either way: macOS's answer to the question is not known to
         // be the last word on whether the press arrives (docs/macos-27.3.md).
-        trace(
-          Permission.mayPostEvents
-            ? "virtual press started"
-            : "virtual press started, but macOS says Poltergeist may not post events: it may not arrive"
-        )
+        if Permission.mayPostEvents {
+          trace("virtual press started")
+        } else {
+          traceError(
+            "virtual press posted, but macOS says Poltergeist may not post events, so it may not "
+              + "arrive. Allow Poltergeist in System Settings → \(Permission.pane.path).")
+        }
       case .endVirtualPress(let ending):
         endVirtualPress(ending, at: pointer)
       case .begin(let gesture, let onSameWindow):

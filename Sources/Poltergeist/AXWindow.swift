@@ -94,15 +94,19 @@ struct AXWindow {
   /// app that is not itself active, which a menu bar agent never is — and
   /// then the window stayed in the background.
   ///
-  /// - Returns: whether the app was frontmost when we stopped waiting.
-  @discardableResult
-  func focus() -> Bool {
+  /// - Returns: whether the app was frontmost when we stopped waiting, and
+  ///   the first Accessibility call that failed, if one did. On macOS 27.3
+  ///   this may be the first call that changes anything, and so the one an
+  ///   *Ask First* grant asks the user about (docs/macos-27.3.md).
+  func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?) {
     let pid = processID
-    AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
-    AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     let application = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
-    AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    let failure = [
+      AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue),
+      AXUIElementPerformAction(element, kAXRaiseAction as CFString),
+      AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue),
+    ].lazy.compactMap(AccessibilityFailure.init).first
     let running = NSRunningApplication(processIdentifier: pid)
     running?.activate()
 
@@ -112,7 +116,7 @@ struct AXWindow {
     while running?.isActive != true, Date() < deadline {
       Thread.sleep(forTimeInterval: Self.activationPoll)
     }
-    return running?.isActive == true
+    return (running?.isActive == true, failure)
   }
 
   @discardableResult

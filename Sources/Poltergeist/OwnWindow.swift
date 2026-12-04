@@ -11,8 +11,11 @@ protocol TargetWindow {
   @discardableResult func setPosition(_ position: CGPoint) -> AccessibilityFailure?
   /// - Returns: why the window was not resized, where it says so.
   @discardableResult func setSize(_ size: CGSize) -> AccessibilityFailure?
-  /// Brings the window to the front; `true` if that took effect.
-  func focus() -> Bool
+  /// Brings the window to the front.
+  ///
+  /// - Returns: whether that took effect, and why a step of it did not,
+  ///   where one says so.
+  func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?)
 }
 
 extension AXWindow: TargetWindow {}
@@ -113,12 +116,12 @@ final class OwnWindow: TargetWindow, Sendable {
     }
   }
 
-  func focus() -> Bool {
+  func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?) {
     let number = windowNumber
     DispatchQueue.main.async {
       NSApp.window(withWindowNumber: number)?.bringToFront()
     }
-    return true
+    return (true, nil)
   }
 
   private func apply(_ frame: CGRect) {

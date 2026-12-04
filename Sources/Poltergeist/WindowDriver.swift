@@ -252,11 +252,14 @@ final class WindowDriver: Sendable {
     if gesture.bringsToFront {
       // Outside the trace: its message is only evaluated while someone reads
       // the log, and inside it the window came forward only then.
-      let isFrontmost = window.focus()
+      let (isFrontmost, failure) = window.focus()
+      // A plain line, also for a refusal: one that matters refuses the move
+      // or resize too, and that is the error.
+      let refused = failure.map { " (Accessibility: \($0.reason))" } ?? ""
       trace(
         isFrontmost
-          ? "\(name): brought the \(label) window to the front"
-          : "\(name): asked for the \(label) window to come to the front, but \(label) did not become active"
+          ? "\(name): brought the \(label) window to the front\(refused)"
+          : "\(name): asked for the \(label) window to come to the front, but \(label) did not become active\(refused)"
       )
     }
 
