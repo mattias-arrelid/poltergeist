@@ -39,15 +39,21 @@ import Testing
     #expect(step(listed: false, on: older) == .ask)
   }
 
-  /// Asking puts Poltergeist in the list, but `isListed` may go on saying
-  /// it is not: the answer behind it kept its first value through a grant.
-  /// A second ask would put nothing on screen.
-  @Test func afterAskingTheButtonLeadsToSystemSettingsWhateverTheListSays() {
+  /// Where the list cannot be told, having asked stands in for it: asking
+  /// puts Poltergeist in the list, and a second ask would show nothing.
+  @Test func whereTheListCannotBeToldAskingOnceCountsAsListed() {
     for pane in [older, newer] {
-      for listed in [false, true, nil] as [Bool?] {
-        #expect(step(listed: listed, asked: true, on: pane) == .openSettings)
-      }
+      #expect(step(listed: nil, on: pane) != .openSettings)
+      #expect(step(listed: nil, asked: true, on: pane) == .openSettings)
     }
+  }
+
+  /// Removed from the list after asking, Poltergeist gets the dialog again
+  /// (or the pane, where there is none): the list says so, and it is
+  /// current.
+  @Test func removedFromTheListAfterAskingTheButtonAsksAgain() {
+    #expect(step(listed: false, asked: true, on: older) == .ask)
+    #expect(step(listed: false, asked: true, on: newer) == .askAndOpenSettings)
   }
 
   @Test func whereItShowsNothingTheFirstClickAlsoOpensSystemSettings() {

@@ -25,10 +25,10 @@ import Testing
   @Test func afterAskingOnceThePermissionButtonLeadsToSystemSettings() {
     let state = SettingsViewState()
     #expect(state.permissionStep(isGranted: true, isListed: nil) == .openSettings)
-    #expect(state.permissionStep(isGranted: false, isListed: false) != .openSettings)
+    #expect(state.permissionStep(isGranted: false, isListed: nil) != .openSettings)
     state.hasRequestedAccess = true
-    // Whatever the list says: its answer may predate the ask.
-    #expect(state.permissionStep(isGranted: false, isListed: false) == .openSettings)
+    // Where tccd cannot say whether Poltergeist is in the list.
+    #expect(state.permissionStep(isGranted: false, isListed: nil) == .openSettings)
   }
 
   @Test func everyModifierHasAKeyCap() {
