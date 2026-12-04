@@ -395,9 +395,11 @@ made only by `HostedWindow`).
 - A gesture's summary always states its options in full, defaults included.
 - Key clashes are reported with the same sentence on every gesture involved,
   never relative to list position.
-- The inspector is one columns-style `Form`, which aligns every label and
-  value, plus a `List` for the log. Its rows are constant (dashes when empty)
-  and values are truncated rather than allowed to widen the window.
+- The inspector is a row of permission icons, two columns-style `Form`s side
+  by side (input and window; the gesture and its diagram), and a
+  `List` for the log across the whole width, whose **Copy** menu also copies
+  the settings. Its rows are constant (dashes when empty) and values are
+  truncated rather than allowed to widen the window.
 - Windows are resizable and remember their frame; content never resizes
   a window.
 - A row is identified by an id, never by its place in the list. Gestures and
