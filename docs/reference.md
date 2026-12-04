@@ -54,7 +54,9 @@ pairs, also when Poltergeist quits mid-gesture.
 
 A gesture can also run shell commands on begin or end, through `/bin/sh -c`
 with `/opt/homebrew/bin` and `/usr/local/bin` on `PATH`. Begin commands are
-waited for before the window moves; any command is killed after 3 seconds.
+waited for before the window moves, except in a macOS built-in move, where
+macOS is already moving it and they run alongside; any command is killed
+after 3 seconds.
 
 | Notification `userInfo`     | Environment variable       | Example                          |
 | --------------------------- | -------------------------- | -------------------------------- |
@@ -90,25 +92,25 @@ they are all yours.
 Domain `com.arrelid.poltergeist`. The settings window and `defaults` edit the
 same values, and `defaults write` takes effect live.
 
-| Key               | Type  | Default | Meaning                                            |
-| ----------------- | ----- | ------- | -------------------------------------------------- |
-| `enabled`         | bool  | `true`  | `false` disables all gestures                        |
-| `showMenuBarIcon` | bool  | `true`  | Show the menu bar icon                             |
-| `showInDock`      | bool  | `false` | In the Dock and ⌘-Tab while a window is open       |
-| `gestures`        | array | two     | fn+control moves, fn+control+option resizes        |
+| Key               | Type  | Default | Meaning                                       |
+| ----------------- | ----- | ------- | --------------------------------------------- |
+| `enabled`         | bool  | `true`  | `false` disables all gestures                 |
+| `showMenuBarIcon` | bool  | `true`  | Show the menu bar icon                        |
+| `showInDock`      | bool  | `false` | In the Dock and ⌘-Tab while a window is open  |
+| `gestures`        | array | two     | fn+control moves, fn+control+option resizes   |
 
 Each gesture is a dictionary:
 
-| Field                     | Default         | Value                                                 |
-| ------------------------- | --------------- | ----------------------------------------------------- |
-| `operation`               | (required)      | `move`, `resize` or `nativeMove`                      |
+| Field                     | Default         | Value                                                                              |
+| ------------------------- | --------------- | ---------------------------------------------------------------------------------- |
+| `operation`               | (required)      | `move`, `resize` or `nativeMove`                                                   |
 | `modifiers`               | (required)      | array of names, or one string such as `"fn+ctrl+opt"`; not needed for `nativeMove` |
-| `enabled`                 | `true`          | bool                                                  |
-| `press`                   | `none`          | `none`, `held` or `virtual`; move and resize only     |
-| `bringToFront`            | on with a press | bool; move and resize only                            |
-| `resizeFromNearestCorner` | `false`         | bool; resize only                                     |
-| `resizeMode`              | `free`          | `free`, `symmetric` or `aspectRatio`; resize only     |
-| `commands`                | none            | array of `{on=begin|end; run="shell command";}`       |
+| `enabled`                 | `true`          | bool                                                                               |
+| `press`                   | `none`          | `none`, `held` or `virtual`; move and resize only                                  |
+| `bringToFront`            | on with a press | bool; move and resize only                                                         |
+| `resizeFromNearestCorner` | `false`         | bool; resize only                                                                  |
+| `resizeMode`              | `free`          | `free`, `symmetric` or `aspectRatio`; resize only                                  |
+| `commands`                | none            | array of `{on=begin|end; run="shell command";}`                                    |
 
 Modifier names: `fn` (`function`, `globe`), `control` (`ctrl`), `option`
 (`opt`, `alt`), `command` (`cmd`), `shift`. Booleans can be `1`/`0`,
