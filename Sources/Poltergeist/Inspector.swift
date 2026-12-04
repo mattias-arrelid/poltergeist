@@ -139,6 +139,9 @@ final class InspectorState {
     case .probed(let info):
       isProbing = false
       if session == nil, underPointer != info { underPointer = info }
+    case .noWindow:
+      // The log already says why; the state row says "no usable window".
+      break
     }
   }
 
