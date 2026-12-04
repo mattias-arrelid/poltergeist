@@ -229,6 +229,13 @@ struct AXWindow {
     {
       return .own
     }
+    // Nothing is asked while tccd says the permission is missing: see
+    // `Permission.lastKnownGranted`. Whose window it is comes from the list.
+    guard Permission.lastKnownGranted.load(ordering: .relaxed) else {
+      let candidate = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
+        .first
+      return .notPermitted(processID: candidate?.processID)
+    }
     // Whether macOS refused a question on the way, and whose window it was
     // about: nothing found is then not the whole story.
     var isRefused = false

@@ -240,12 +240,16 @@ import` in the one file that needs it.
   both, and with no entry of its own tccd says no to the service while
   `CGPreflight…Access()` rightly says yes. Those two answer from a cache in
   this process as well, and kept saying yes after the grant was revoked.
-- Never ask `AXIsProcessTrusted()` whether to make an Accessibility call:
-  make it, and read its `AXError` (`AccessibilityFailure`, in Core). From
-  macOS 27.3 the permission can cover some applications and not others, and
-  only the answer to the call says which. `AXIsProcessTrusted()` is for
-  telling the user, not for deciding. A refused move or resize is logged once
-  per gesture, and the gesture goes on.
+- No other application is asked anything while tccd says the permission is
+  missing (`Permission.lastKnownGranted`, checked in `AXWindow.find`): one
+  asked then goes on refusing after the grant, until Poltergeist restarts.
+- Otherwise, never ask `AXIsProcessTrusted()` whether to make an
+  Accessibility call: make it, and read its `AXError` (`AccessibilityFailure`,
+  in Core). From macOS 27.3 the permission can cover some applications and
+  not others, and only the answer to the call says which.
+  `AXIsProcessTrusted()` is for telling the user, not for deciding. A
+  refused move or resize is logged once per gesture, and the gesture goes
+  on.
 - While a gesture runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
   and back on after the end commands. Chromium and Electron apps draw frames
