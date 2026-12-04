@@ -6,7 +6,9 @@ import ServiceManagement
 /// whether it covers posting events), the macOS window dragging setting, and
 /// the login item. The permission is re-read whenever tccd says a permission
 /// changed, so it is current with no window open. The other two cannot be
-/// observed, and are polled while a window is open.
+/// observed, and are polled while a window is open; so is the permission,
+/// in case that undocumented notification does not come: a window is where
+/// the user grants it, and must not go on asking for it afterwards.
 @MainActor
 @Observable
 final class SystemStatus {
@@ -40,7 +42,6 @@ final class SystemStatus {
     timer?.invalidate()
     timer = nil
     guard isOpen else { return }
-    refreshPermission()
     poll()
     let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.poll() }
@@ -52,6 +53,7 @@ final class SystemStatus {
   /// Reads what cannot be observed. Assigns only what changed, so views are
   /// not redrawn for nothing.
   private func poll() {
+    refreshPermission()
     // Also picks up `defaults write -g ...` done elsewhere.
     let drag = SystemDragGesture.state
     if drag != systemDrag { systemDrag = drag }
