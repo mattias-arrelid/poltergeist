@@ -207,7 +207,7 @@ private struct InputSection: View {
 
   var body: some View {
     Section {
-      Fact("Accessibility", status.isTrusted ? "granted" : "not granted — gestures are ignored")
+      Fact("Permission", status.isTrusted ? "granted" : "not granted — gestures are ignored")
       Fact("Pointer", InspectorText.point(state.pointer))
       Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
       Fact("Press", state.press)
@@ -253,7 +253,7 @@ private struct WindowSection: View {
   }
 
   private var placeholder: String {
-    status.isTrusted ? "— no window here" : "— needs Accessibility permission"
+    status.isTrusted ? "— no window here" : "— needs the permission"
   }
 
   private func application(_ window: WindowInfo) -> String {

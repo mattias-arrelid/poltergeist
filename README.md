@@ -22,8 +22,9 @@ uv run scripts/dev.py install    # builds, signs, copies to /Applications
 open /Applications/Poltergeist.app
 ```
 
-Then grant **Accessibility** access with the button at the top of the
-settings window.
+Then allow Poltergeist in **System Settings → Privacy & Security → Device
+Control and Data Access** (from macOS 27.3: **System & App Protection
+Override**). The button at the top of the settings window takes you there.
 
 ## Features
 
@@ -49,7 +50,7 @@ out of AeroSpace's tiling, and puts it back the next time:
 aerospace layout --window-id $POLTERGEIST_WINDOW_ID floating tiling
 ```
 
-Commands run with Poltergeist's Accessibility permission. See
+Commands run with Poltergeist's permission to control other apps. See
 [docs/reference.md](docs/reference.md) for every variable, the notifications,
 the `defaults` keys and the debugging tools.
 

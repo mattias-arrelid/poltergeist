@@ -45,9 +45,9 @@ final class SettingsViewState {
   /// What the permission button does next; its title follows from this.
   enum PermissionAction {
     /// Ask macOS. It shows its own dialog, which adds Poltergeist to the
-    /// Accessibility list and offers to open System Settings.
+    /// list in System Settings (`PermissionPane`) and offers to open it.
     case request
-    /// Go straight to Privacy & Security → Accessibility.
+    /// Go straight to that list.
     case openSettings
   }
 
@@ -183,6 +183,10 @@ struct SettingsView: View {
     Form {
       Section {
         permissionRow
+      } footer: {
+        Text(PermissionPane.current.explanation)
+      }
+      Section {
         Toggle(
           "Temporarily disable all gestures",
           isOn: Binding(get: { !settings.enabled }, set: { settings.enabled = !$0 }))
@@ -292,10 +296,10 @@ struct SettingsView: View {
       }
     } label: {
       if status.isTrusted {
-        Label("Accessibility permission granted", systemImage: "checkmark.circle.fill")
+        Label("Permission granted", systemImage: "checkmark.circle.fill")
           .foregroundStyle(.green)
       } else {
-        Label("Accessibility permission needed", systemImage: "exclamationmark.triangle.fill")
+        Label("Permission needed", systemImage: "exclamationmark.triangle.fill")
           .foregroundStyle(.orange)
       }
     }
