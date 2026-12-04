@@ -98,7 +98,7 @@ and the detailed log has the same each time a permission changes:
    whenever the permission is granted, as on 27.2 (`Permission.swift`).
    Restart Poltergeist and compare its *Post events* and *Input monitoring*
    icons with the `CGPreflight…` lines that **Copy ▸ Copy Settings** shows:
-   those are read fresh at launch. Where they disagree, the permission no
+   those are cached in the process, but current right after a launch. Where they disagree, the permission no
    longer covers the service.
 
 Write down what you find against each path in the table, and act on it.

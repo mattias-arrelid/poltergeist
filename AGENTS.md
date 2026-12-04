@@ -379,7 +379,7 @@ import` in the one file that needs it.
   copy/paste in text fields are its key equivalents.
 - Never ask macOS for the permission at launch. The settings button puts
   one thing on screen per click: while Poltergeist is not in the list
-  (`TCCAccessPreflight`, `Permission.isListed`) and macOS shows a dialog
+  (`Permission.isListed`, from tccd) and macOS shows a dialog
   (27.0 to 27.2), it asks; where asking shows nothing (27.3), one click asks
   and opens the pane; once Poltergeist is in the list, switched on or off,
   macOS shows no dialog, and the button opens the pane (`PermissionStep`,

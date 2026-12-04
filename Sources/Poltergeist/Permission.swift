@@ -100,12 +100,13 @@ enum Permission {
       "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion): "
         + pane.path,
       "tccd \(accessibilityService): \(answer(tccAllows(accessibilityService)))",
-      "tccd \(accessibilityService), in the list (may be as first read): "
-        + answer(isListed) + (preflightAnswer.map { " (TCCAccessPreflight \($0))" } ?? ""),
+      "tccd \(accessibilityService), in the list: " + answer(isListed)
+        + (preflightAnswer.map { " (TCCAccessPreflightWithAuditToken \($0))" } ?? ""),
       "tccd \(postEventService), own entry: \(answer(tccAllows(postEventService)))",
       "tccd \(listenEventService), own entry: \(answer(tccAllows(listenEventService)))",
-      "CGPreflightPostEventAccess (as at launch): \(answer(CGPreflightPostEventAccess()))",
-      "CGPreflightListenEventAccess (as at launch): "
+      "CGPreflightPostEventAccess (cached in this process): "
+        + answer(CGPreflightPostEventAccess()),
+      "CGPreflightListenEventAccess (cached in this process): "
         + answer(CGPreflightListenEventAccess()),
     ]
   }
@@ -137,25 +138,28 @@ enum Permission {
   /// it is not (`PermissionStep`): once it is, asking shows nothing, so the
   /// button opens the pane instead.
   ///
-  /// `TCCAccessPreflight` answers 0 for an entry switched on, 1 for one
-  /// switched off and 2 for none (macOS 27.2.1), but keeps its first answer
-  /// through the run: started switched off and then granted, it still said
-  /// 1. So it is taken only for whether there is an entry, as AltTab
-  /// (`lwouis/alt-tab-macos`) decides it: 2 is none, anything else one.
-  /// Even that may be stale after asking adds the entry, which is why
-  /// `PermissionStep` counts having asked as listed.
+  /// Asked of tccd with `TCCAccessPreflightWithAuditToken`, which answers 0
+  /// for an entry switched on, 1 for one switched off and 2 for none, and
+  /// follows an entry added or removed at once (macOS 27.2.1). Only whether
+  /// there is an entry is taken from it, as AltTab (`lwouis/alt-tab-macos`)
+  /// decides it: 2 is none, anything else one.
+  ///
+  /// Not `TCCAccessPreflight`, which takes no audit token: it keeps its
+  /// first answer through the run. It still said Poltergeist was in the
+  /// list after it was removed, so the button no longer asked and the hint
+  /// to drag the icon in was gone; and still said it was not after asking
+  /// had added it.
   static var isListed: Bool? {
     preflightAnswer.map { $0 != preflightNoEntry }
   }
 
-  /// `TCCAccessPreflight`'s answer itself, for the report: what it says
-  /// with an entry switched on or off is not settled.
+  /// tccd's answer itself, for the report.
   private static var preflightAnswer: Int32? {
-    tccAccessPreflight.map { $0(accessibilityService as CFString, nil) }
+    tccAccessPreflight.map { $0(accessibilityService as CFString, ownAuditToken, nil) }
   }
 
-  /// `TCCAccessPreflight`'s answer while there is no entry, as measured;
-  /// TCC.framework declares no names for its answers.
+  /// `TCCAccessPreflightWithAuditToken`'s answer while there is no entry,
+  /// as measured; TCC.framework declares no names for its answers.
   private static let preflightNoEntry: Int32 = 2
 
   /// The app, to be dragged into the list in System Settings, which adds it
@@ -170,8 +174,8 @@ enum Permission {
   //
   // No public API says whether a permission is granted now: the public
   // checks above answer from caches. `TCCAccessCheckAuditToken` asks tccd
-  // each time (about 5 ms), and `TCCAccessPreflight` whether there is an
-  // entry at all. They are private, exported by TCC.framework since macOS
+  // each time (about 5 ms), and `TCCAccessPreflightWithAuditToken` whether
+  // there is an entry at all. They are private, exported by TCC.framework since macOS
   // 10.11 at least, and used by AltTab for the same reasons. They are
   // looked up at run time, not linked, so that if they are ever gone the
   // app starts as before and falls back on the public checks.
@@ -188,7 +192,7 @@ enum Permission {
   /// Where the function lives. The SDK has no constant for the path.
   private static let tccFrameworkPath = "/System/Library/PrivateFrameworks/TCC.framework/TCC"
   private static let tccAccessCheckSymbol = "TCCAccessCheckAuditToken"
-  private static let tccAccessPreflightSymbol = "TCCAccessPreflight"
+  private static let tccAccessPreflightSymbol = "TCCAccessPreflightWithAuditToken"
 
   /// `Boolean TCCAccessCheckAuditToken(CFStringRef service,
   /// audit_token_t token, CFDictionaryRef options)`, a C function: called
@@ -202,10 +206,12 @@ enum Permission {
     return unsafeBitCast(symbol, to: TCCAccessCheck.self)
   }()
 
-  /// `int TCCAccessPreflight(CFStringRef service, CFDictionaryRef
-  /// options)`, for this process: whether it has an entry in `service`'s
-  /// list (see `isListed`). Called with C's calling convention.
-  private typealias TCCAccessPreflight = @convention(c) (CFString, CFDictionary?) -> Int32
+  /// `int TCCAccessPreflightWithAuditToken(CFStringRef service,
+  /// audit_token_t token, CFDictionaryRef options)`: whether the process
+  /// `token` names has an entry in `service`'s list (see `isListed`). Called
+  /// with C's calling convention.
+  private typealias TCCAccessPreflight =
+    @convention(c) (CFString, audit_token_t, CFDictionary?) -> Int32
 
   private static let tccAccessPreflight: TCCAccessPreflight? = {
     guard let framework = dlopen(tccFrameworkPath, RTLD_LAZY),
