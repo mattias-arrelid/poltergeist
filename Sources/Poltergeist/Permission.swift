@@ -1,5 +1,7 @@
 import AppKit
-import ApplicationServices
+// For `kAXTrustedCheckOptionPrompt`, a C global Swift 6 otherwise refuses
+// as not concurrency-safe. Only this file reads it.
+@preconcurrency import ApplicationServices
 import CoreGraphics
 import Foundation
 import PoltergeistCore
@@ -43,9 +45,8 @@ enum Permission {
   }
 
   private static func ask() {
-    // The key is `kAXTrustedCheckOptionPrompt`; spelled out because the C
-    // global is not concurrency-safe to reference.
-    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
+    _ = AXIsProcessTrustedWithOptions(options)
   }
 
   @MainActor
