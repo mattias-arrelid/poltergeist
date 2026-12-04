@@ -32,20 +32,35 @@ enum Permission {
   /// System Settings but not always granted with it: an MDM grant of
   /// Accessibility, for one, does not cover it (Apple Developer Forums
   /// thread 858535).
-  ///
-  /// Not asked of tccd as the permission is: tccd's PostEvent entry is only
-  /// one of the ways to be allowed. A process with the Accessibility grant
-  /// and no PostEvent entry may post, and tccd answered no for it while this
-  /// answered yes (measured on macOS 27.2).
-  static var mayPostEvents: Bool { CGPreflightPostEventAccess() }
+  static var mayPostEvents: Bool {
+    coveredByThePermission(postEventService) ?? CGPreflightPostEventAccess()
+  }
 
   /// Whether macOS lets Poltergeist listen to input from other apps (Input
   /// Monitoring, TCC service ListenEvent). Not needed so far: the global
   /// monitors see the keys with the permission alone. On macOS 27.3,
   /// listen-only event taps need it (docs/macos-27.3.md), and the monitors
-  /// may too. As with posting, the permission covers it without an entry of
-  /// its own: tccd said no while this said yes (measured on macOS 27.2).
-  static var mayListenToInput: Bool { CGPreflightListenEventAccess() }
+  /// may too.
+  static var mayListenToInput: Bool {
+    coveredByThePermission(listenEventService) ?? CGPreflightListenEventAccess()
+  }
+
+  /// Asks tccd whether `service` is allowed: by an entry of its own, or by
+  /// the permission, which covers it without one. With the Accessibility
+  /// grant and no entry for the service, tccd said no to the service while
+  /// `CGPreflight…Access()` rightly said yes (measured on macOS 27.2).
+  ///
+  /// Not left to `CGPreflight…Access()`: like `AXIsProcessTrusted()`, it
+  /// answers from a cache in this process, and after the permission was
+  /// revoked it said yes until the app was restarted. It is used only if
+  /// tccd cannot be asked.
+  ///
+  /// The permission is asked first, so while it is granted this is one
+  /// question to tccd, not two.
+  private static func coveredByThePermission(_ service: String) -> Bool? {
+    guard let granted = tccAllows(accessibilityService) else { return nil }
+    return granted || tccAllows(service) == true
+  }
 
   /// Every answer macOS gives about the permissions, one line each: tccd's
   /// and the public checks', which have disagreed before. For a report from
