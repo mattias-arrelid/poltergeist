@@ -186,6 +186,32 @@ enum InspectorText {
     case .nativeMove: "macOS is moving the window"
     }
   }
+
+  // The permissions' tooltips: what the user can and cannot do, in plain
+  // words, and where to change it.
+
+  static func permissionHelp(isGranted: Bool, pane: PermissionPane) -> String {
+    isGranted
+      ? "Allowed. Gestures can move and resize other apps' windows."
+      : "Not allowed. Gestures do nothing to other apps' windows. To allow it, turn "
+        + "Poltergeist on in System Settings → \(pane.path)."
+  }
+
+  static func postEventsHelp(isAllowed: Bool, pane: PermissionPane) -> String {
+    isAllowed
+      ? "Allowed. Gestures with a virtual press can press for you."
+      : "Not allowed. Gestures with a virtual press may not work: the press Poltergeist "
+        + "makes for you may never arrive. Other gestures are not affected. To allow it, "
+        + "turn Poltergeist on in System Settings → \(pane.path)."
+  }
+
+  static func inputMonitoringHelp(isAllowed: Bool) -> String {
+    isAllowed
+      ? "Allowed. Poltergeist does not need it so far."
+      : "Not allowed. Nothing is lost: Poltergeist sees your keys without it. If a gesture "
+        + "ever does not start when you hold its keys, allowing it in System Settings → "
+        + "Privacy & Security → Input Monitoring may help."
+  }
 }
 
 extension WindowInfo {

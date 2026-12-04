@@ -2,7 +2,7 @@ import PoltergeistCore
 
 /// The preferences as the app understands them, as text: what
 /// `Poltergeist --print-settings` prints and what the inspector's
-/// **Copy Settings** button copies. For checking the effect of a
+/// **Copy** menu copies as settings. For checking the effect of a
 /// `defaults write`, and for bug reports, which is why macOS's answers about
 /// the permissions follow.
 enum SettingsReport {
