@@ -97,7 +97,7 @@ press, or through the Inspector's detailed log.
 
 Open an [issue](https://github.com/mattias-arrelid/poltergeist/issues/new/choose);
 the form asks for what is needed. Open the Inspector (menu bar icon →
-Inspector…), reproduce the problem, and include:
+Inspector), reproduce the problem, and include:
 
 - the version, copied from the bottom of the settings window;
 - the Inspector's log, and what its "Window under pointer" section says about

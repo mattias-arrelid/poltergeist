@@ -17,8 +17,48 @@ final class SettingsViewState {
   /// The gesture the user asked to delete, until they confirm or cancel.
   var pendingDeletion: GestureRow.ID?
   var isConfirmingRestore = false
-  /// The gestures whose options are expanded.
-  var expanded: Set<GestureRow.ID> = []
+  /// The gesture shown in the editor, by identity.
+  var selection: GestureRow.ID? {
+    didSet {
+      if selection != oldValue { restartPreview() }
+    }
+  }
+  /// When the preview came into view: the gesture selected, switched on,
+  /// or the window or tab opened. It plays from there.
+  private(set) var previewSince = Date.distantPast
+
+  func restartPreview() { previewSince = now() }
+  /// The time, replaceable in tests.
+  @ObservationIgnored var now: () -> Date = { Date() }
+
+  /// A gesture switched on plays its preview from the beginning, not from
+  /// wherever the loop would have been had it been playing all along.
+  func gestureSwitched(_ id: GestureRow.ID, on isOn: Bool) {
+    if isOn && id == selection { restartPreview() }
+  }
+
+  /// The first gesture, when none is selected yet: the window opens on one.
+  func selectFirstIfNone(of rows: [GestureRow]) {
+    if selection == nil { selection = rows.first?.id }
+  }
+
+  /// After the list changed: a selected gesture that is gone (deleted with
+  /// `defaults write`, say) hands the selection to the first. Nothing
+  /// selected stays so; the user chose it.
+  func keepSelection(in rows: [GestureRow]) {
+    guard let selection, !rows.contains(where: { $0.id == selection }) else { return }
+    self.selection = rows.first?.id
+  }
+
+  /// Whom the selection goes to when that gesture is deleted: the one after
+  /// it, or else the one before, as in any list.
+  static func selection(
+    afterDeleting id: GestureRow.ID, from rows: [GestureRow]
+  ) -> GestureRow.ID? {
+    guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    if index + 1 < rows.count { return rows[index + 1].id }
+    return index > 0 ? rows[index - 1].id : nil
+  }
   /// The gestures being highlighted to draw the eye to them.
   var flashing: Set<GestureRow.ID> = []
   @ObservationIgnored private var flashGeneration = 0
@@ -55,7 +95,9 @@ final class SettingsViewState {
   }
 }
 
-struct SettingsView: View {
+/// Settings' first tab: the permission, how Poltergeist shows itself, and
+/// the way to the inspector.
+struct GeneralSettingsView: View {
   @Bindable var settings: AppSettings
   @Bindable var state: SettingsViewState
   let status: SystemStatus
@@ -68,66 +110,17 @@ struct SettingsView: View {
       Divider()
       versionFooter
     }
-    // A starting size and a floor; the window is resizable and the form
-    // scrolls, so nothing depends on these exact numbers.
-    .frame(minWidth: 520, idealWidth: 600, minHeight: 360, idealHeight: 640)
-    .confirmationDialog(
-      "Delete this gesture?", isPresented: isPresented(\.pendingDeletion),
-      presenting: state.pendingDeletion
-    ) { id in
-      Button("Delete", role: .destructive) { delete(id) }
-    } message: { id in
-      Text(settings.rows.first { $0.id == id }?.gesture.title ?? "")
-    }
-    .confirmationDialog(
-      "Replace all gestures with the two default ones?", isPresented: $state.isConfirmingRestore
-    ) {
-      Button("Restore Defaults", role: .destructive) {
-        state.expanded = []
-        settings.resetGestures()
-      }
-    } message: {
-      Text("Your gestures and their commands will be deleted.")
-    }
+    .frame(
+      minWidth: SettingsSize.minWidth, idealWidth: SettingsSize.idealWidth,
+      minHeight: SettingsSize.minHeight, idealHeight: SettingsSize.idealHeight)
   }
 
-  /// Presents a dialog for as long as an optional has a value.
-  private func isPresented<Value>(
-    _ keyPath: ReferenceWritableKeyPath<SettingsViewState, Value?>
-  ) -> Binding<Bool> {
-    Binding(
-      get: { state[keyPath: keyPath] != nil },
-      set: { if !$0 { state[keyPath: keyPath] = nil } })
-  }
-
-  private func delete(_ id: GestureRow.ID) {
-    state.expanded.remove(id)
-    state.flashing.remove(id)
-    settings.rows.removeAll { $0.id == id }
-  }
-
-  /// A binding to the row with that identity, wherever it is in the list by
-  /// now. It tolerates the row being gone: SwiftUI can still read a row's
-  /// bindings while the row is being removed, and then gets it as it was.
-  private func binding(to row: GestureRow) -> Binding<GestureRow> {
-    Binding(
-      get: { settings.rows.first { $0.id == row.id } ?? row },
-      set: { newValue in
-        guard let index = settings.rows.firstIndex(where: { $0.id == row.id }) else { return }
-        settings.rows[index] = newValue
-      })
-  }
-
-  /// The other enabled gestures that have the same keys as that one.
-  private func clashes(with id: GestureRow.ID) -> Set<GestureRow.ID> {
-    guard let index = settings.rows.firstIndex(where: { $0.id == id }) else { return [] }
-    let others = WindowGesture.conflicts(in: settings.gestures)[index] ?? []
-    return Set(others.map { settings.rows[$0].id })
-  }
-
-  /// Which build this is, for bug reports. Click to copy.
+  /// Quitting, which with the menu bar icon hidden has no other button; and
+  /// which build this is, for bug reports (click to copy).
   private var versionFooter: some View {
     HStack {
+      // Through the normal path: a gesture in progress still gets its end.
+      Button("Quit Poltergeist") { NSApp.terminate(nil) }
       Spacer()
       Button {
         Pasteboard.copy("Poltergeist \(BuildInfo.summary)")
@@ -142,7 +135,7 @@ struct SettingsView: View {
           systemImage: state.didCopyVersion ? "checkmark" : "doc.on.doc")
       }
       .buttonStyle(.borderless)
-      .font(.system(.caption, design: .monospaced))
+      .font(.system(.subheadline, design: .monospaced))
       .foregroundStyle(.secondary)
       .help("Copy the version")
     }
@@ -151,11 +144,6 @@ struct SettingsView: View {
   }
 
   /// A system grouped form, laid out entirely by the system.
-  ///
-  /// The one rule that keeps it that way: a row never changes height. What
-  /// appears and disappears — a gesture's editor, a warning — is its own row,
-  /// so the form adds and removes rows and flows the rest. (An editor that
-  /// grew *inside* its gesture's row drew over the row below.)
   private var form: some View {
     Form {
       Section {
@@ -175,95 +163,38 @@ struct SettingsView: View {
         Toggle(
           "Temporarily disable all gestures",
           isOn: Binding(get: { !settings.enabled }, set: { settings.enabled = !$0 }))
-        Toggle("Show menu bar icon", isOn: $settings.showMenuBarIcon)
-        Toggle("Show in Dock and ⌘-Tab while a window is open", isOn: $settings.showInDock)
+        // Each says what it means whatever it is set to, and together they
+        // hold for every combination: the Dock icon is there only while a
+        // window is open, so the menu bar icon is the one way in that stays.
+        Toggle(isOn: $settings.showMenuBarIcon) {
+          Text("Show menu bar icon")
+          Text(
+            "Without it, nothing shows that Poltergeist is running once its windows are "
+              + "closed: open Poltergeist again to bring this window back.")
+        }
+        Toggle(isOn: $settings.showInDock) {
+          Text("Show in Dock while a window is open")
+          Text("And in the app switcher, ⌘-Tab. When the last window closes, it leaves both.")
+        }
         Toggle(
           "Launch at login",
           isOn: Binding(
             get: { status.launchesAtLogin },
             set: { state.launchAtLoginError = status.setLaunchesAtLogin($0) }))
         if let error = state.launchAtLoginError {
-          Text(error).font(.caption).foregroundStyle(.red)
-        }
-      } footer: {
-        if !settings.showMenuBarIcon {
-          Text("With the icon hidden, open Poltergeist again to show this window.")
+          Text(error).font(.subheadline).foregroundStyle(.red)
         }
       }
 
-      let conflicts = WindowGesture.conflicts(in: settings.gestures)
-      // A row is the gesture with that identity, not the one at that place:
-      // what the window knows about a row (expanded, the field being typed
-      // in) stays with its gesture when others are added, removed or
-      // rewritten from outside. The place only says what it clashes with.
-      ForEach(Array(settings.rows.enumerated()), id: \.element.id) { index, row in
-        GestureSection(
-          row: binding(to: row),
-          heading: index == 0 ? "Gestures" : nil,
-          clashesWith: (conflicts[index] ?? []).map { settings.gestures[$0].title },
-          isNativeDragOn: status.systemDrag.isOn,
-          isFlashing: state.flashing.contains(row.id),
-          onKeysChanged: {
-            // Point at the gestures that already had these keys.
-            state.flash(clashes(with: row.id))
-          },
-          onSetNativeDrag: { status.setSystemDrag($0) },
-          isExpanded: Binding(
-            get: { state.expanded.contains(row.id) },
-            set: { expanded in
-              if expanded {
-                state.expanded.insert(row.id)
-              } else {
-                state.expanded.remove(row.id)
-              }
-            }),
-          onDelete: {
-            // Nothing to lose in a gesture without commands; ask otherwise.
-            let gesture = settings.rows.first { $0.id == row.id }?.gesture ?? row.gesture
-            if gesture.commands.contains(where: { !$0.command.isEmpty }) {
-              state.pendingDeletion = row.id
-            } else {
-              delete(row.id)
-            }
-          }
-        )
-      }
-
+      // For when a gesture does not do what you expect.
       Section {
-        HStack {
-          Button("Add Gesture") {
-            let row = GestureRow(gesture: WindowGesture(operation: .move, modifiers: []))
-            settings.rows.append(row)
-            state.expanded.insert(row.id)
-          }
-          Button("Restore Defaults…") { state.isConfirmingRestore = true }
-          Spacer()
-          Button("Inspector…", action: showInspector)
-        }
-      } header: {
-        if settings.rows.isEmpty { Text("Gestures") }
-      } footer: {
-        VStack(alignment: .leading, spacing: 6) {
-          if settings.invalidGestureCount > 0 {
-            Text(
-              "\(settings.invalidGestureCount) gesture(s) in preferences are invalid. They are ignored, and kept in preferences for you to correct."
-            )
-            .foregroundStyle(.red)
-          }
-          Text(
-            "Hold a gesture's keys and move the pointer — no click — to move or resize the window under it. "
-              + "You can have several gestures for the same action, each with its own keys, "
-              + "options and commands: one that resizes freely and one that keeps the aspect ratio, say."
-          )
-          // Selectable, so the notification's name can be copied.
-          Text(
-            "Every gesture announces its begin and end, whether or not it has commands: "
-              + "Poltergeist posts the distributed notification \(GestureEvent.notificationName) "
-              + "with the window and the gesture's keys, so your own apps can listen and react. "
-              + "A gesture's commands are the built-in shortcut for the same thing — they run at "
-              + "the same two moments, right after the notification is posted."
-          )
-          .textSelection(.enabled)
+        DescribedRow(
+          "Inspector",
+          description:
+            "The keys held, the window under the pointer, the gesture in progress, and a log "
+            + "of signals, commands and errors."
+        ) {
+          Button("Open Inspector", action: showInspector)
         }
       }
     }
@@ -306,4 +237,20 @@ struct SettingsView: View {
         .accessibilityHint(Permission.pane.dragHint)
     }
   }
+}
+
+/// The settings window's tabs, by their labels.
+enum SettingsTab {
+  static let general = "General"
+  static let gestures = "Gestures"
+}
+
+/// The settings window's size, the same for both tabs: switching tabs never
+/// resizes it. A starting size and a floor; the window is resizable and the
+/// forms scroll, so nothing depends on these exact numbers.
+enum SettingsSize {
+  static let minWidth: CGFloat = 760
+  static let idealWidth: CGFloat = 880
+  static let minHeight: CGFloat = 480
+  static let idealHeight: CGFloat = 680
 }

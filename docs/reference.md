@@ -18,6 +18,13 @@ wins. A gesture begins when the pointer moves, and ends when a key comes up.
 As long as the keys you started with stay held, other keys switch between
 gestures, all on the same window.
 
+Settings has two tabs: General, and Gestures, a list of the gestures with
+the selected one's options beside it. The selected gesture opens with a small
+animation of what it does: the keys and any press, the window moving or
+resizing with the pointer, whether it comes to the front, and its begin and
+end commands lighting up as they start. The inspector draws the gesture in
+progress the same way, and afterwards plays the last one.
+
 ### Press and bringing to front
 
 Some tools, tiling window managers among them, only accept that a window is
@@ -32,7 +39,7 @@ focused. For them a move or resize gesture can have a **press**:
 
 With a press, an invisible window covers the screen — while the keys are
 held for press and hold, while the gesture runs for virtual — so the press
-never clicks the app underneath. **Bring the window to the
+never reaches the app underneath. **Bring the window to the
 front** turns on with a press, and can be set separately.
 
 For AeroSpace:
@@ -125,9 +132,21 @@ defaults write com.arrelid.poltergeist gestures -array-add \
 defaults delete com.arrelid.poltergeist gestures    # back to the defaults
 ```
 
+To keep the settings with your dotfiles, export them, and import them on
+another Mac (or after a reinstall). The export holds the keys above and
+nothing else, every option written out, so a diff of two exports shows what
+changed. `defaults import` replaces the whole domain, which also forgets
+where the windows were; it takes effect live.
+
+```sh
+APP=/Applications/Poltergeist.app/Contents/MacOS/Poltergeist
+$APP --export-settings > poltergeist.plist
+defaults import com.arrelid.poltergeist poltergeist.plist
+```
+
 ## Debugging
 
-**Inspector…** in the menu shows the keys held, the window under the
+**Inspector** in the menu shows the keys held, the window under the
 pointer, the gesture in progress and a log of signals and commands. A failed
 command, and a gesture macOS refuses for want of the permission, are logged
 in red, and the menu bar icon carries a warning sign until you look.
@@ -144,6 +163,7 @@ From a terminal:
 ```sh
 APP=/Applications/Poltergeist.app/Contents/MacOS/Poltergeist
 $APP --print-settings           # the preferences as the app understands them, and what macOS says about the permissions
+$APP --export-settings          # the preferences as a property list, every option written out
 $APP --listen                   # every notification, one JSON object per line
 $APP --test-signal fn+control   # send a gesture's begin and end; exit 1 if a command fails
 POLTERGEIST_DEBUG=1 $APP        # the log on stderr (2: detailed)

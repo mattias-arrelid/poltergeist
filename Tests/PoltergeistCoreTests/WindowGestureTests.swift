@@ -307,4 +307,48 @@ import Testing
       ])
     #expect(explicit?.bringsToFront == false)
   }
+
+  // MARK: Export
+
+  /// Every kind of gesture comes back from its export as it was.
+  @Test func anExportReadsBackAsTheSameGesture() {
+    var withCommands = WindowGesture(operation: .move, modifiers: [.fn, .shift], press: .held)
+    withCommands.commands = [
+      GestureCommand(on: .begin, run: "echo \"$POLTERGEIST_WINDOW_ID\""),
+      GestureCommand(on: .end, run: "true"),
+    ]
+    var off = WindowGesture(operation: .move, modifiers: [.option])
+    off.isEnabled = false
+    off.bringsToFront = true
+    let gestures = [
+      withCommands, off,
+      WindowGesture(operation: .nativeMove, modifiers: []),
+      WindowGesture(
+        operation: .resize, modifiers: [.control, .command], resizeFromNearestCorner: true,
+        resizeMode: .aspectRatio, press: .virtual),
+    ]
+    for gesture in gestures {
+      #expect(WindowGesture(preferenceValue: gesture.exportValue) == gesture, "\(gesture.label)")
+    }
+  }
+
+  /// Defaults included, so that a diff of two exports says what changed;
+  /// only what applies to the operation.
+  @Test func anExportWritesEveryOptionThatApplies() {
+    let move = WindowGesture(operation: .move, modifiers: [.fn]).exportValue
+    #expect(
+      Set(move.keys) == ["operation", "enabled", "commands", "modifiers", "press", "bringToFront"])
+    let resize = WindowGesture(operation: .resize, modifiers: [.fn]).exportValue
+    #expect(resize["resizeMode"] as? String == "free")
+    #expect(resize["resizeFromNearestCorner"] as? Bool == false)
+    let native = WindowGesture(operation: .nativeMove, modifiers: []).exportValue
+    #expect(Set(native.keys) == ["operation", "enabled", "commands"])
+  }
+
+  @Test func anExportLeavesOutCommandsWithNothingToRun() {
+    var gesture = WindowGesture(operation: .move, modifiers: [.fn])
+    gesture.commands = [GestureCommand(on: .begin, run: ""), GestureCommand(on: .end, run: "true")]
+    let commands = gesture.exportValue["commands"] as? [[String: String]]
+    #expect(commands == [["on": "end", "run": "true"]])
+  }
 }
