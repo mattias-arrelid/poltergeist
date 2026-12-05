@@ -133,4 +133,41 @@ import Testing
       #expect(stored(defaults) == nil)
     }
   }
+
+  /// What `--export-settings` writes: the documented keys, and nothing
+  /// else; given back to a domain, it is the same settings. An entry that
+  /// could not be read goes with them, as it was.
+  @Test func anExportImportedElsewhereIsTheSameSettings() async throws {
+    try await withDefaults { defaults in
+      defaults.set(false, forKey: PreferenceKey.enabled.rawValue)
+      defaults.set(true, forKey: PreferenceKey.showInDock.rawValue)
+      defaults.set("unrelated", forKey: "NSWindow Frame Settings")
+      let unreadable: [String: Any] = ["operation": "teleport"]
+      defaults.set(
+        [
+          WindowGesture(operation: .resize, modifiers: [.fn], press: .virtual).preferenceValue,
+          unreadable,
+        ],
+        forKey: PreferenceKey.gestures.rawValue)
+      let exported = AppSettings(defaults: defaults).exported()
+      #expect(Set(exported.keys) == Set(PreferenceKey.allCases.map(\.rawValue)))
+      // Through the file format, as `defaults import` would see it.
+      let data = try PropertyListSerialization.data(
+        fromPropertyList: exported, format: .xml, options: 0)
+      let read = try #require(
+        try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+
+      let otherName = "\(suiteName).imported"
+      let other = try #require(UserDefaults(suiteName: otherName))
+      defer { other.removePersistentDomain(forName: otherName) }
+      other.setPersistentDomain(read, forName: otherName)
+      let original = AppSettings(defaults: defaults)
+      let imported = AppSettings(defaults: other)
+      #expect(imported.enabled == original.enabled)
+      #expect(imported.showInDock == original.showInDock)
+      #expect(imported.showMenuBarIcon == original.showMenuBarIcon)
+      #expect(imported.gestures == original.gestures)
+      #expect(imported.invalidGestureCount == 1)
+    }
+  }
 }

@@ -14,7 +14,7 @@ enum MainMenu {
     let app = NSMenu()
     app.addItem(item("Settings…", showSettings, ",", target: target))
     app.addItem(
-      item("Inspector…", showInspector, "i", modifiers: [.command, .option], target: target))
+      item("Inspector", showInspector, "i", modifiers: [.command, .option], target: target))
     app.addItem(.separator())
     app.addItem(item("Quit Poltergeist", #selector(NSApplication.terminate(_:)), "q"))
     main.addItem(submenu(app, title: "Poltergeist"))

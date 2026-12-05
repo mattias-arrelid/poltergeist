@@ -5,8 +5,8 @@
 # Poltergeist
 
 Move and resize windows by holding a few modifier keys and moving the
-pointer. No clicks, no aiming for the title bar or the edges. A small menu bar
-app for macOS 27 and later.
+pointer, from anywhere in the window: no aiming for the title bar or the
+edges. A small menu bar app for macOS 27 and later.
 
 <p align="center">
   <img src="docs/demo.gif" width="800" alt="With fn and control held, moving the pointer moves a window; with option held as well, it resizes the window">

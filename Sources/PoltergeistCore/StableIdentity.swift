@@ -3,7 +3,7 @@
 /// Gestures and their commands are plain values in preferences: no ids, and
 /// any program may rewrite the list. A window that shows them still has to
 /// know which row is which from one version of the list to the next, or
-/// what belongs to a row (that it is expanded, the text field being typed
+/// what belongs to a row (that it is selected, the text field being typed
 /// in) ends up on another one.
 public enum StableIdentity {
   /// The ids for `new`, taking over those of `old` wherever an item can be

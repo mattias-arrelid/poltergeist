@@ -178,18 +178,26 @@ The code has to build with the Command Line Tools too:
 
 ## Checking changes without a screen
 
-- `dev.py render <dir>` writes `settings.png`, `settings-expanded-later.png`
-  (a gesture expanded after the first layout, as a user does it),
-  `settings-permission-needed.png` (as without the permission, with the icon
-  to drag into System Settings),
-  `inspector.png`, `inspector-empty.png` and `status-icons.png` (the menu
-  bar icon, enlarged, without and with the warning sign), using the preferences of the
+- `dev.py render <dir>` writes `settings-general.png`,
+  `settings-gestures.png`, `settings-selected-later.png` (a gesture selected
+  after the first layout, as a user does it),
+  `settings-permission-needed.png` (both tabs as without the permission,
+  with the icon to drag into System Settings),
+  `inspector.png`, `inspector-empty.png`, `status-icons.png` (the menu
+  bar icon, enlarged, without and with the warning sign) and
+  `gesture-diagrams.png` (each kind of gesture's demo at moments through
+  it), using the preferences of the
   account it runs under. Look at them after every layout change. A good
   render is necessary, not sufficient: some layout bugs only show in a live
   window.
-- `--print-settings`, `--listen` and `--test-signal <keys>` exercise
-  preferences, notifications and commands headlessly. `POLTERGEIST_DEBUG=1`
-  sends the log to stderr.
+- `--print-settings`, `--export-settings`, `--listen` and
+  `--test-signal <keys>` exercise preferences, notifications and commands
+  headlessly. `POLTERGEIST_DEBUG=1` sends the log to stderr.
+- `--print-settings` is a report, for people and bug reports;
+  `--export-settings` is the preferences domain as a property list, every
+  option written out, for `defaults import`. The export carries no version
+  of its own: it is the domain, and the domain has none (no backwards
+  compatibility). Should one ever be needed, none means the first.
 - The app refuses to start while another copy with the same bundle
   identifier is running, and the bare binary has it too (from the embedded
   `Info.plist`). While the user's copy runs, `render`, `--version` and
@@ -271,7 +279,11 @@ import` in the one file that needs it.
 - Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
   inspector has one view per section, a 20 Hz pointer readout, takes its log
   lines in batches (every 50 ms at most), and is not fed while the run loop is
-  tracking a menu.
+  tracking a menu. The driver tells it how a gesture is going 30 times a
+  second at most (`reportInterval`), the last update always included: each
+  report reads the frame back from the application, a round trip the
+  gesture waits for, and one per update made moving a slow app's window
+  crawl while the inspector was open.
 - The pointer is not tracked while the menu bar icon's menu is open:
   `GestureController.setSuspended` removes the event monitors when the menu
   opens and puts them back when it has closed. A global mouse-moved monitor
@@ -397,20 +409,68 @@ import` in the one file that needs it.
 ## UI rules
 
 The settings and inspector windows are built from system components and laid
-out by the system: no hand-built boxes or grids. `rules.py` checks what a
+out by the system: no hand-built boxes or grids. They are the app's one
+surface, at the system's own sizes, as System Settings has them: 13 pt body
+text, nothing smaller than a row's description (`.subheadline`, 11 pt),
+controls at their regular size (`rules.py`). Room comes from the window's
+width and spacing, not from smaller text. `rules.py` checks what a
 pattern can (fixed sizes, `DisclosureGroup`, text fields' border, windows
 made only by `HostedWindow`).
 
-- Settings is a grouped `Form`; each gesture is a `Section` of standard
-  labelled rows. Explanations go in the section footer.
-- A row never changes height. Whatever appears and disappears (a gesture's
-  editor, a warning) is its own row, present or absent.
-- Expanding is a chevron button plus rows.
-- The gesture editor's rows follow one order: what (action); how (keys,
-  press); bring to front; resize options; commands.
+- Settings is a window of two tabs in its toolbar (`HostedWindow` with
+  tabs, an `NSTabViewController`: the `Settings` scene needs a SwiftUI
+  `App`), of one size, so that switching tabs never resizes it. **General**
+  is a grouped `Form`: the permission, how the app shows itself, the way to
+  the inspector. While the permission is missing, Gestures says so too,
+  with the same button. **Gestures** is a list with + and − under it and the
+  selected gesture's editor beside it, as a Mac settings window lists
+  accounts or rules: a bordered `List(selection:)`, rows that can be dragged
+  into order (where gestures clash the first fires) and switched on and off,
+  and `ContentUnavailableView` when there is nothing to show. Reach for the
+  system's component for a job before building one.
+- The editor is a grouped `Form` of standard labelled rows, in sections:
+  the preview, the options, what needs attention, the commands. An
+  explanation goes with the row it explains, as its
+  label's second text, which the form shows as the row's description (as
+  System Settings and planchette have it), and reads the same whatever the
+  row is set to. A section footer is only for what concerns the whole
+  section. A control too wide to sit beside its label (the preview, the action,
+  the keys) goes under it, at the left (`StackedRow`), not wrapped to the
+  right edge. A control beside a described label is centred against title and
+  description together (`DescribedRow`): the form's own labelled row keeps
+  it level with the title, which looks adrift beside a long description.
+- A form row never changes height. Whatever appears and disappears (a
+  warning, a resize option) is its own row, present or absent, and never
+  above the rows being used: the warnings come after the options, as keys
+  clicked make them come and go. (A list row may grow: a gesture's summary
+  is shown in full.)
+- The gesture editor's rows follow one order: the preview (its diagram); what
+  (action); how (keys, press); bring to front; resize options; warnings;
+  commands.
+- A gesture is drawn in one place, `GestureDiagram`, from a `GestureScene`
+  (Core): in Settings the selected gesture's `GestureDemo`, in the inspector
+  the gesture in progress (`GestureScene.live`), or else the last one's demo.
+  What the demo shows (the timeline, the geometry, when the window comes to
+  the front) is decided in Core, with `ResizeGeometry`, and tested; the view
+  only draws. `GestureDiagram` plays the content and hands each moment to a
+  layout of its two parts, `GestureKeys` (the keys, press and commands) and
+  `GestureSceneView` (the windows), so that they stay in step: stacked in
+  the inspector, the keys under the Preview row's description in Settings.
+  The drawing of the windows (`GestureSceneView`) is the one fixed size in
+  the app's windows. A demo plays from when it came into view (a gesture
+  selected or switched on, the tab or window opened, the last gesture
+  ended), and holds still while a gesture runs
+  (`GestureActivity`, set by the controller only when it changes). Without
+  motion (Reduce Motion, `render`) it shows its still. Only the windows are
+  ever scaled, never the keys' text. The gesture in progress is drawn on the
+  screen it began on, at one scale for the whole gesture: fitting where the
+  window was and is instead shrank the picture as the window moved.
 - A gesture's summary always states its options in full, defaults included.
 - Key clashes are reported with the same sentence on every gesture involved,
-  never relative to list position.
+  never relative to list position (`GestureWarning`, in Core; its sentences
+  in `DisplayNames.swift`). In the list a
+  gesture that needs attention carries a sign; the editor says what and has
+  the button that settles it.
 - The inspector is a row of permission icons, two columns-style `Form`s side
   by side (input and window; the gesture and its diagram), and a
   `List` for the log across the whole width, whose **Copy** menu also copies
@@ -422,10 +482,11 @@ made only by `HostedWindow`).
   commands have no ids in preferences, so `GestureRow` (Core) makes them, in
   memory only, and `StableIdentity` (Core, tested) carries them from one version of
   the list to the next: an unchanged or edited item keeps its id, also when
-  the list is rewritten by `defaults write`. View state (expanded, flashing,
+  the list is rewritten by `defaults write`. View state (selected, flashing,
   awaiting deletion) is keyed by id, and bindings look the row up by id.
   With rows identified by index, deleting one handed its expansion and the
-  text field being typed in to the next.
+  text field being typed in to the next. A selected gesture that is gone
+  hands the selection to the first; one deleted, to the next.
 - What an option means depends on the gesture's operation, and
   `WindowGesture` keeps its own rules on every change (a native move has
   macOS's keys, no press setting, no bringing to front). Do not repeat those

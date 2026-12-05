@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import PoltergeistCore
 import Testing
 
@@ -17,18 +18,41 @@ import Testing
     #expect(WindowGesture(operation: .move, modifiers: []).title == "Move — no keys chosen")
   }
 
+  @Test func theDiagramsTooltipNamesOnlyTheMarksItHas() {
+    let row =
+      "Keys, Press, Commands: grey where this gesture uses one; filled while held, "
+      + "or as its commands start."
+    let move = WindowGesture(operation: .move, modifiers: [.fn, .control], press: .virtual)
+    #expect(
+      GestureDiagramContent.demo(GestureDemo(gesture: move), since: .now).legend
+        == row + "\nDashed circle under the pointer: the press Poltergeist holds for you.")
+
+    let resize = WindowGesture(operation: .resize, modifiers: [.fn], resizeMode: .symmetric)
+    let legend = GestureDiagramContent.demo(GestureDemo(gesture: resize), since: .now).legend
+    #expect(legend.contains("Filled dot: the corner that follows the pointer."))
+    #expect(legend.contains("Ring: the center, which stays in place."))
+    #expect(!legend.contains("circle under the pointer"))
+    #expect(!legend.contains("outline"))
+
+    let live = GestureScene.live(
+      gesture: WindowGesture(operation: .move, modifiers: [.fn]), corner: nil,
+      start: CGRect(x: 0, y: 0, width: 300, height: 200),
+      frame: CGRect(x: 50, y: 0, width: 300, height: 200), pointer: CGPoint(x: 60, y: 10),
+      screen: CGRect(x: 0, y: 0, width: 1728, height: 1117))
+    #expect(GestureDiagramContent.scene(live).legend.contains("the screen the window began on"))
+    #expect(GestureDiagramContent.scene(.idle).legend == "No gesture yet.")
+  }
+
   @Test func theSpokenTitleNamesTheKeys() {
     let resize = WindowGesture(operation: .resize, modifiers: [.fn, .control, .option])
     #expect(resize.spokenTitle == "Resize with fn control option")
   }
 
-  @Test func afterAskingOnceThePermissionButtonLeadsToSystemSettings() {
-    let state = SettingsViewState()
-    #expect(state.permissionStep(isGranted: true, isListed: nil) == .openSettings)
-    #expect(state.permissionStep(isGranted: false, isListed: nil) != .openSettings)
-    state.hasRequestedAccess = true
-    // Where tccd cannot say whether Poltergeist is in the list.
-    #expect(state.permissionStep(isGranted: false, isListed: nil) == .openSettings)
+  @Test func aClashIsSaidTheSameOnEveryGestureInIt() {
+    #expect(
+      GestureWarning.clash.message(clashesWith: ["Resize with fn", "Move with fn"])
+        == "Same keys as “Resize with fn” and “Move with fn”. Only the first of them in the "
+        + "list will fire.")
   }
 
   @Test func everyModifierHasAKeyCap() {
@@ -47,7 +71,7 @@ import Testing
         == "Drag into the System & App Protection Override list in System Settings")
   }
 
-  // MARK: Gesture summary and caption
+  // MARK: Gesture summary and descriptions
 
   /// The UI rule: a summary states every option, defaults included.
   @Test func aSummaryStatesEveryOptionDefaultsIncluded() {
@@ -78,25 +102,16 @@ import Testing
     #expect(gesture.summary.hasSuffix(" · runs 1 command"))
   }
 
-  @Test func theCaptionSaysWhetherBeginCommandsAreWaitedFor() {
+  @Test func theCommandsRowSaysWhetherBeginCommandsAreWaitedFor() {
     #expect(
-      WindowGesture(operation: .move, modifiers: [.fn]).caption.contains(
-        "finish before the window starts following the pointer"))
-    #expect(
-      WindowGesture(operation: .nativeMove, modifiers: []).caption.contains(
-        "macOS does not wait for them"))
+      WindowGesture(operation: .move, modifiers: [.fn]).commandsDescription.hasSuffix(
+        "Those on begin finish before the window starts following the pointer."))
     // The whole sentence: a moved string once lost its last word.
     #expect(
-      WindowGesture(operation: .nativeMove, modifiers: []).caption.hasPrefix(
-        "macOS moves the window: hold ⌃⌘, press and hold anywhere in a window, and drag. "
-          + "Poltergeist announces the drag's begin and end like any other gesture.\n\n"))
-  }
-
-  @Test func theCaptionExplainsAPressOnlyWhereThereIsOne() {
-    #expect(!WindowGesture(operation: .move, modifiers: [.fn]).caption.contains("Press:"))
-    #expect(
-      WindowGesture(operation: .move, modifiers: [.fn], press: .held).caption.contains(
-        "You press and hold yourself"))
+      WindowGesture(operation: .nativeMove, modifiers: []).commandsDescription
+        == "Run in order through /bin/sh, with the window in $POLTERGEIST_WINDOW_ID, "
+        + "$POLTERGEIST_PID, … Those on begin run as the drag starts; macOS does not wait "
+        + "for them.")
   }
 
   // MARK: Inspector

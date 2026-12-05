@@ -78,6 +78,13 @@ CAUGHT = [
     (APP, "button.performClick(nil)", "appkit-shell"),
     (APP, "DisclosureGroup(isExpanded: $open) { rows }", "no-disclosure-group"),
     (APP, ".frame(width: 130, height: 96)", "no-fixed-sizes"),
+    (APP, "Text(summary).font(.caption)", "readable-text"),
+    (APP, ".font(.caption.monospaced())", "readable-text"),
+    (APP, ".font(.system(.footnote, design: .monospaced))", "readable-text"),
+    (APP, "let font = Font.system(size: 9)", "readable-text"),
+    (APP, ".controlSize(.small)", "readable-text"),
+    (APP, "let font: Font = isWord ? .caption : .body", "readable-text"),
+    (APP, "let font = Font.footnote", "readable-text"),
 ]
 
 
@@ -112,6 +119,10 @@ ALLOWED = [
     (APP, "NSApp.activate()"),
     (APP, ".frame(minWidth: 460, idealWidth: 520)"),
     (DIAGRAM, ".frame(width: 130, height: 96)"),
+    (APP, "Text(gesture.summary).font(.subheadline)"),
+    (APP, "if isExpanded { Text(gesture.caption) }"),
+    (APP, ".font(.callout.monospaced())"),
+    (APP, ".controlSize(.large)"),
 ]
 
 

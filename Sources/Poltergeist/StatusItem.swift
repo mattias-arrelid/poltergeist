@@ -118,7 +118,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     settingsItem.target = self
     menu.addItem(settingsItem)
     let inspectorItem = NSMenuItem(
-      title: "Inspector…", action: #selector(openInspector), keyEquivalent: "")
+      title: "Inspector", action: #selector(openInspector), keyEquivalent: "")
     inspectorItem.target = self
     self.inspectorItem = inspectorItem
     menu.addItem(inspectorItem)
@@ -139,9 +139,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     let errors = inspector.unseenErrors
     inspectorItem?.title =
       switch errors {
-      case 0: "Inspector…"
-      case 1: "Inspector — 1 new error…"
-      default: "Inspector — \(errors) new errors…"
+      case 0: "Inspector"
+      case 1: "Inspector — 1 new error"
+      default: "Inspector — \(errors) new errors"
       }
   }
 
