@@ -404,7 +404,9 @@ import` in the one file that needs it.
   `Permission.swift` (`rules.py`); what differs between macOS versions is
   decided in Core (`PermissionPane`).
 - With `showInDock`, the app is `.regular` only while one of its windows is
-  open. Report "open" before bringing the window forward.
+  open. Report "open" before bringing the window forward. Switched off with
+  a window open, it stays `.regular` until the last one closes: becoming an
+  agent deactivates the app and drops the window behind the one before.
 
 ## UI rules
 
