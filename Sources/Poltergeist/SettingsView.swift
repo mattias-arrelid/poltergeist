@@ -174,7 +174,9 @@ struct GeneralSettingsView: View {
         }
         Toggle(isOn: $settings.showInDock) {
           Text("Show in Dock while a window is open")
-          Text("And in the app switcher, ⌘-Tab. When the last window closes, it leaves both.")
+          Text(
+            "Also in the app switcher, ⌘-Tab. Turning this off takes effect once every Poltergeist window is closed."
+          )
         }
         Toggle(
           "Launch at login",

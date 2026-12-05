@@ -28,6 +28,11 @@ final class DockPresence {
     let policy: NSApplication.ActivationPolicy =
       settings.showInDock && windowsAreOpen ? .regular : .accessory
     guard NSApp.activationPolicy() != policy else { return }
+    // Becoming an agent deactivates the app, and its windows drop behind the
+    // app before it: switched off in an open window, the setting would send
+    // that window away (and bringing it back makes it blink). So it takes
+    // effect when the last window closes.
+    if policy == .accessory && windowsAreOpen { return }
     trace("showing in the Dock and app switcher: \(policy == .regular)")
     NSApp.setActivationPolicy(policy)
     // A freshly "regular" app has no menu bar until it is activated again.
