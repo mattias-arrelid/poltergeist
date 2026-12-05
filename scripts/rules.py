@@ -171,16 +171,29 @@ RULES = (
         "no-disclosure-group",
         re.compile(r"\bDisclosureGroup\b"),
         "Sources/",
-        "DisclosureGroup packs its rows too tightly in a grouped form; expand "
-        "with a chevron button plus rows",
+        "DisclosureGroup packs its rows too tightly in a grouped form; what "
+        "appears and disappears is a row of its own, present or absent",
     ),
     Rule(
         "no-fixed-sizes",
         re.compile(r"\.frame\(\s*(?:width|height):\s*\d"),
         "Sources/",
         "windows are laid out by the system: no fixed sizes (minimum and ideal "
-        "sizes are fine). The inspector's diagram is the one drawing",
+        "sizes are fine). The gesture diagram is the one drawing",
         exempt=("Sources/Poltergeist/GestureDiagram.swift",),
+    ),
+    Rule(
+        "readable-text",
+        re.compile(
+            r"(?:\.font\(\s*(?:\.system\(\s*)?|\bFont\s*=\s*|[?:]\s*|Font)"
+            r"\.(?:caption2?|footnote)\b"
+            r"|\.system\(\s*size:"
+            r"|\.controlSize\(\s*\.(?:small|mini)\b"
+        ),
+        "Sources/Poltergeist/",
+        "the windows are the app's one surface: text at the system's own sizes "
+        "(text styles, not point sizes), nothing smaller than a row's "
+        "description (.subheadline, 11 pt), and controls at their regular size",
     ),
 )
 

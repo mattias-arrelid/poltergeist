@@ -7,6 +7,7 @@ let usage = """
 
     (no option)            run the app
     --print-settings       print the preferences as the app understands them
+    --export-settings      print the preferences as a property list, for defaults import
     --listen               print every gesture notification, one JSON object per line
     --test-signal <keys>   send a gesture's begin and end signals without performing it
     --render-ui <dir>      draw the windows into PNG files (development aid)
@@ -25,6 +26,8 @@ case "--listen":
   runListener()
 case "--print-settings":
   print(SettingsReport.text(for: AppSettings()))
+case "--export-settings":
+  exportSettings()
 case "--test-signal":
   testSignal(keys: arguments.dropFirst().first)
 case "--render-ui":
@@ -38,6 +41,27 @@ default:
 }
 // The command line modes are done; do not wait for anything still scheduled.
 exit(0)
+
+/// `Poltergeist --export-settings`: the preferences as an XML property list
+/// on stdout, to keep with one's dotfiles; `defaults import` reads it back.
+@MainActor
+func exportSettings() {
+  let settings = AppSettings()
+  do {
+    let data = try PropertyListSerialization.data(
+      fromPropertyList: settings.exported(), format: .xml, options: 0)
+    FileHandle.standardOutput.write(data)
+  } catch {
+    FileHandle.standardError.write(Data("could not export: \(error)\n".utf8))
+    exit(1)
+  }
+  if settings.invalidGestureCount > 0 {
+    FileHandle.standardError.write(
+      Data(
+        ("warning: \(settings.invalidGestureCount) gesture(s) could not be read; "
+          + "exported as they are\n").utf8))
+  }
+}
 
 /// A plain AppKit application: no Dock icon (LSUIElement), a status item,
 /// and two windows hosting SwiftUI views.

@@ -257,6 +257,32 @@ extension WindowGesture {
     return dictionary
   }
 
+  /// The property-list form for an export: every field that applies to the
+  /// operation written out, defaults included, so that a diff of two
+  /// exports says exactly what changed; commands with nothing to run left
+  /// out. Read back by `init(preferenceValue:)` as this gesture.
+  public var exportValue: [String: Any] {
+    var dictionary: [String: Any] = [
+      Field.operation: operation.rawValue,
+      Field.enabled: isEnabled,
+      Field.commands: commands.filter { !$0.command.isEmpty }.map {
+        [Field.commandPhase: $0.phase.rawValue, Field.commandText: $0.command]
+      },
+    ]
+    // A native move has macOS's keys and press, and is not brought to the
+    // front by Poltergeist: nothing of those to write.
+    if operation != .nativeMove {
+      dictionary[Field.modifiers] = modifiers.names
+      dictionary[Field.press] = press.rawValue
+      dictionary[Field.bringToFront] = bringsToFront
+    }
+    if operation == .resize {
+      dictionary[Field.resizeFromNearestCorner] = resizeFromNearestCorner
+      dictionary[Field.resizeMode] = resizeMode.rawValue
+    }
+    return dictionary
+  }
+
   /// Parses the whole `gestures` preference.
   ///
   /// - A missing key yields the defaults.
@@ -286,8 +312,10 @@ extension WindowGesture {
   /// `defaults write` and has yet to correct. A stored value that is not a
   /// list at all was not read, whatever it holds — `list` shows the defaults
   /// instead — so it is kept whole, as one entry.
+  ///
+  /// With `inFull`, each gesture in its export form (`exportValue`).
   public static func preferenceValue(
-    of gestures: [WindowGesture], keepingUnreadIn stored: Any?
+    of gestures: [WindowGesture], keepingUnreadIn stored: Any?, inFull: Bool = false
   ) -> [Any] {
     let unread: [Any] =
       switch stored {
@@ -295,7 +323,7 @@ extension WindowGesture {
       case let list as [Any]: list.filter { WindowGesture(preferenceValue: $0) == nil }
       case let other?: [other]
       }
-    return gestures.map(\.preferenceValue) + unread
+    return gestures.map { inFull ? $0.exportValue : $0.preferenceValue } + unread
   }
 
   /// For every enabled gesture that shares its keys with other enabled

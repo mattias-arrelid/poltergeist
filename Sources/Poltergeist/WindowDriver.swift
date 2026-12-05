@@ -16,6 +16,9 @@ struct SessionSnapshot: Equatable, Sendable {
   var targetFrame: CGRect
   /// The frame the application actually took, when it was read back.
   var actualFrame: CGRect?
+  /// The bounds of the display the window began on, in the same
+  /// coordinates as the frames; nil where none could be found.
+  var screen: CGRect? = nil
 }
 
 /// Performs gestures on real windows.
@@ -44,6 +47,8 @@ final class WindowDriver: Sendable {
     let gesture: WindowGesture
     let startFrame: CGRect
     let startPointer: CGPoint
+    /// The display the window began on, looked up once, at the begin.
+    let screen: CGRect?
     /// What each update asks of the window; nil for a native move, which
     /// only watches.
     let plan: FramePlan?
@@ -53,6 +58,12 @@ final class WindowDriver: Sendable {
     var hasReportedFailure = false
     /// Until when the application is left alone, after it did not answer.
     var quietUntil: DispatchTime?
+    /// When the inspector was last told how the gesture is going.
+    var lastReport: DispatchTime?
+    /// The pointer of an update the inspector has not been told about yet,
+    /// and whether a report of it is scheduled.
+    var unreportedPointer: CGPoint?
+    var isReportScheduled = false
     var isQuiet: Bool { quietUntil.map { $0 > .now() } ?? false }
     /// Turned off for the gesture; turned back on when it ends.
     let enhancedUserInterface: EnhancedUserInterface?
@@ -62,7 +73,18 @@ final class WindowDriver: Sendable {
         gesture: gesture, window: info,
         corner: gesture.operation == .resize ? plan?.corner : nil,
         startFrame: startFrame, startPointer: startPointer, pointer: pointer,
-        targetFrame: lastApplied, actualFrame: actual)
+        targetFrame: lastApplied, actualFrame: actual, screen: screen)
+    }
+
+    /// The bounds of the display under a point, in global display
+    /// coordinates (top left origin, y down), as Accessibility's frames are.
+    static func display(containing point: CGPoint) -> CGRect? {
+      var display = CGDirectDisplayID()
+      var count: UInt32 = 0
+      guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count > 0 else {
+        return nil
+      }
+      return CGDisplayBounds(display)
     }
   }
 
@@ -339,6 +361,7 @@ final class WindowDriver: Sendable {
     return Session(
       generation: generation, window: window, info: info, gesture: gesture, startFrame: startFrame,
       startPointer: pointer,
+      screen: Session.display(containing: CGPoint(x: startFrame.midX, y: startFrame.midY)),
       plan: FramePlan(gesture: gesture, startFrame: startFrame, startPointer: pointer),
       lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
   }
@@ -413,19 +436,68 @@ final class WindowDriver: Sendable {
     } else {
       // A native move. Watch only: macOS is moving the window. One of our
       // own windows has to be asked where it is now (so the end signal
-      // reports the right frame); other windows only for the inspector.
+      // reports the right frame); other windows only for the inspector,
+      // when it is told.
       (window as? OwnWindow)?.refresh()
-      guard isInspecting.load(ordering: .relaxed), let frame = window.frame else { return }
-      session.lastApplied = frame
     }
 
+    // The inspector is told at its own pace, not the pointer's: each report
+    // reads the frame back from the application, a round trip the gesture
+    // waits for, and redraws the inspector on the main thread, which also
+    // carries the pointer events. An update not told about yet is told
+    // once the interval is over, so the last one is never missed.
+    var progress: SessionSnapshot?
+    var reportAt: DispatchTime?
+    // Not read back from an application that has just not answered.
+    if isInspecting.load(ordering: .relaxed), !session.isQuiet {
+      let due = session.lastReport.map { $0 + Self.reportInterval } ?? .now()
+      if due <= .now() {
+        progress = makeReport(&session, pointer: pointer)
+      } else {
+        session.unreportedPointer = pointer
+        if !session.isReportScheduled {
+          session.isReportScheduled = true
+          reportAt = due
+        }
+      }
+    }
     // Only `finish()` and `begin` change it, on this queue: it is still there.
     let updated = session
     self.session.withLock { $0 = updated }
-    // Not read back from an application that has just not answered.
-    if isInspecting.load(ordering: .relaxed), !updated.isQuiet {
-      observer(.session(updated.snapshot(pointer: pointer, actual: window.frame)))
+    if let progress { observer(.session(progress)) }
+    if let reportAt {
+      let generation = updated.generation
+      queue.asyncAfter(deadline: reportAt) { self.reportUnreported(generation) }
     }
+  }
+
+  /// How often the inspector is told how a gesture is going.
+  private static let reportInterval: DispatchTimeInterval = .milliseconds(33)
+
+  /// What the inspector is told, with the frame read back from the
+  /// application; for a native move that is the one place it is read.
+  private func makeReport(_ session: inout Session, pointer: CGPoint) -> SessionSnapshot {
+    session.lastReport = .now()
+    session.unreportedPointer = nil
+    let actual = session.window.frame
+    if session.plan == nil, let actual { session.lastApplied = actual }
+    return session.snapshot(pointer: pointer, actual: actual)
+  }
+
+  /// Tells the inspector about the last update it was not told about, if
+  /// the gesture is still the one it was for.
+  private func reportUnreported(_ generation: Int) {
+    guard var session = session.withLock({ $0 }), session.generation == generation else { return }
+    session.isReportScheduled = false
+    var progress: SessionSnapshot?
+    if let pointer = session.unreportedPointer, isInspecting.load(ordering: .relaxed),
+      !session.isQuiet
+    {
+      progress = makeReport(&session, pointer: pointer)
+    }
+    let updated = session
+    self.session.withLock { $0 = updated }
+    if let progress { observer(.session(progress)) }
   }
 
   /// Asks for `pointer` again once the application's quiet is over, unless

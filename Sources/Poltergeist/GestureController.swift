@@ -16,6 +16,7 @@ import Synchronization
 final class GestureController {
   private let settings: AppSettings
   private let inspector: InspectorState
+  private let activity: GestureActivity
   private let driver: WindowDriver
   private let shield = ClickShield()
   private var engine = GestureEngine()
@@ -46,9 +47,10 @@ final class GestureController {
   private var lastLoggedEventType: NSEvent.EventType?
   private var lastLoggedState = ""
 
-  init(settings: AppSettings, inspector: InspectorState) {
+  init(settings: AppSettings, inspector: InspectorState, activity: GestureActivity) {
     self.settings = settings
     self.inspector = inspector
+    self.activity = activity
     // The driver is made before `self` exists; the relay reaches `self` once
     // it does.
     let relay = DriverRelay()
@@ -264,6 +266,9 @@ final class GestureController {
         }
       }
     }
+    // Only when it changes: the windows observe it.
+    let isRunning = engine.active != nil
+    if activity.isRunning != isRunning { activity.isRunning = isRunning }
   }
 
   /// Logs, once per gesture, a virtual press that has waited for the shield

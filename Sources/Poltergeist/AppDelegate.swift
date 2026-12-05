@@ -6,7 +6,9 @@ enum Services {
   static let settings = AppSettings()
   static let status = SystemStatus()
   static let inspectorState = InspectorState()
-  static let gestures = GestureController(settings: settings, inspector: inspectorState)
+  static let activity = GestureActivity()
+  static let gestures = GestureController(
+    settings: settings, inspector: inspectorState, activity: activity)
   static let dockPresence = DockPresence(settings: settings)
 
   static let inspectorWindow = HostedWindow(
@@ -14,7 +16,7 @@ enum Services {
     content: {
       InspectorView(
         state: inspectorState, status: status,
-        settingsReport: { SettingsReport.text(for: settings) })
+        settingsReport: { SettingsReport.text(for: settings) }, activity: activity)
     },
     onVisibilityChange: { isOpen in
       inspectorState.setVisible(isOpen)
@@ -22,20 +24,36 @@ enum Services {
       window("inspector", isOpen: isOpen)
     })
 
-  static let settingsWindow = HostedWindow(
-    title: "Poltergeist Settings", frameName: "Settings",
-    content: {
-      SettingsView(
-        settings: settings, state: SettingsViewState(), status: status,
-        showInspector: { inspectorWindow.show() })
-    },
-    onVisibilityChange: { window("settings", isOpen: $0) })
+  static let settingsState = SettingsViewState()
+  static let settingsWindow: HostedWindow = HostedWindow(
+    frameName: "Settings",
+    tabs: [
+      .init(SettingsTab.general, systemImage: "gearshape") {
+        GeneralSettingsView(
+          settings: settings, state: settingsState, status: status,
+          showInspector: { inspectorWindow.show() })
+      },
+      .init(SettingsTab.gestures, systemImage: "macwindow.on.rectangle") {
+        GestureSettingsView(
+          settings: settings, state: settingsState, status: status, activity: activity)
+      },
+    ],
+    onVisibilityChange: { isOpen in
+      // Opened: the preview plays from the beginning, not halfway through.
+      if isOpen { settingsState.restartPreview() }
+      window("settings", isOpen: isOpen)
+    })
+
+  /// Opens settings; at the permission while it is missing.
+  static func showSettings() {
+    settingsWindow.show(tab: status.isGranted ? nil : SettingsTab.general)
+  }
 
   static let statusItem = StatusItemController(
     settings: settings,
     inspector: inspectorState,
     status: status,
-    showSettings: { settingsWindow.show() },
+    showSettings: { showSettings() },
     showInspector: { inspectorWindow.show() },
     menuVisibilityChanged: { gestures.setSuspended($0) })
 
@@ -67,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // No permission prompt here: the settings window explains what is needed
     // and has the button that leads to it.
     if !Services.status.isGranted {
-      Services.settingsWindow.show()
+      Services.showSettings()
     }
     // Route `kill` / `pkill` through the normal quit path, so a gesture in
     // progress still gets its end signal.
@@ -80,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  @objc private func showSettings() { Services.settingsWindow.show() }
+  @objc private func showSettings() { Services.showSettings() }
   @objc private func showInspector() { Services.inspectorWindow.show() }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -90,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Opening the app while it is already running shows the settings window —
   /// the way back in when the menu bar icon is hidden.
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-    Services.settingsWindow.show()
+    Services.showSettings()
     return false
   }
 }

@@ -12,35 +12,48 @@ func renderUI(to directory: String?) {
     exit(2)
   }
   _ = NSApplication.shared
+  // The demos in their still, so that every render is the same.
+  GestureDiagramContent.isFrozen = true
 
   let settings = AppSettings()
   let status = SystemStatus()
   let settingsState = SettingsViewState()
-  settingsState.expanded = Set(settings.rows.suffix(1).map(\.id))
+  settingsState.selection = settings.rows.last?.id
   // POLTERGEIST_RENDER_FLASH=<row> shows that row in its highlighted state.
   if let row = ProcessInfo.processInfo.environment["POLTERGEIST_RENDER_FLASH"].flatMap(Int.init) {
     settingsState.flashing = Set(settings.rows.dropFirst(row).prefix(1).map(\.id))
   }
   render(
-    SettingsView(settings: settings, state: settingsState, status: status, showInspector: {}),
-    to: "\(directory)/settings.png")
+    GeneralSettingsView(
+      settings: settings, state: settingsState, status: status, showInspector: {}),
+    to: "\(directory)/settings-general.png")
+  render(
+    GestureSettingsView(
+      settings: settings, state: settingsState, status: status),
+    to: "\(directory)/settings-gestures.png")
 
-  // The same window, but with a gesture expanded *after* it was first laid
-  // out — the way a user does it. A layout that only works when it starts
-  // out expanded shows up here and not above.
+  // The same tab, but with a gesture selected *after* it was first laid
+  // out — the way a user does it. A layout that only works for the gesture
+  // it opened on shows up here and not above. It opens on the first gesture,
+  // so this needs two or more (the defaults have two).
   let laterState = SettingsViewState()
   render(
-    SettingsView(settings: settings, state: laterState, status: status, showInspector: {}),
-    to: "\(directory)/settings-expanded-later.png",
-    afterFirstLayout: { laterState.expanded = Set(settings.rows.prefix(1).map(\.id)) })
+    GestureSettingsView(settings: settings, state: laterState, status: status),
+    to: "\(directory)/settings-selected-later.png",
+    afterFirstLayout: { laterState.selection = settings.rows.last?.id })
 
   // Without the permission: the row to drag the app into System Settings
-  // appears. (Only from the built app; a bare binary has no app to drag.)
+  // appears (only from the built app; a bare binary has no app to drag),
+  // and the Gestures tab says where to go.
+  let missing = SystemStatus(isGranted: false, isListed: false)
   render(
-    SettingsView(
-      settings: settings, state: SettingsViewState(),
-      status: SystemStatus(isGranted: false, isListed: false),
-      showInspector: {}),
+    VStack(spacing: 0) {
+      GeneralSettingsView(
+        settings: settings, state: SettingsViewState(), status: missing, showInspector: {})
+      Divider()
+      GestureSettingsView(
+        settings: settings, state: SettingsViewState(), status: missing)
+    },
     to: "\(directory)/settings-permission-needed.png")
 
   // The menu bar icon, enlarged: without and with errors, each also as the
@@ -93,7 +106,8 @@ func renderUI(to directory: String?) {
     gesture: gesture, window: window, corner: .topLeft, startFrame: window.frame,
     startPointer: CGPoint(x: 250, y: 160), pointer: inspector.pointer,
     targetFrame: CGRect(x: 260, y: 165, width: 840, height: 595),
-    actualFrame: CGRect(x: 260, y: 165, width: 840, height: 600))
+    actualFrame: CGRect(x: 260, y: 165, width: 840, height: 600),
+    screen: CGRect(x: 0, y: 0, width: 1728, height: 1117))
   inspector.append(
     "begin resize: operation=resize pid=1234 windowID=5678 x=200 y=120 width=900 height=640")
   inspector.append(
@@ -108,6 +122,54 @@ func renderUI(to directory: String?) {
   render(
     InspectorView(state: inspector, status: status, settingsReport: { "" }),
     to: "\(directory)/inspector.png")
+
+  renderDiagrams(to: "\(directory)/gesture-diagrams.png")
+}
+
+/// The demo of each kind of gesture, at moments through it: resting, keys
+/// down, under way, arrived (the still), let go.
+@MainActor
+private func renderDiagrams(to path: String) {
+  func gesture(
+    _ operation: WindowGesture.Operation, _ press: Press = .none, bringsToFront: Bool = false,
+    mode: ResizeMode = .free, nearest: Bool = false
+  ) -> WindowGesture {
+    WindowGesture(
+      operation: operation, modifiers: [.control, .command], resizeFromNearestCorner: nearest,
+      resizeMode: mode, press: press, bringsToFront: bringsToFront)
+  }
+  let gestures = [
+    gesture(.move),
+    gesture(.move, .virtual, bringsToFront: true),
+    gesture(.move, .held),
+    {
+      var both = gesture(.move)
+      both.commands = [
+        GestureCommand(on: .begin, run: "begin-command"),
+        GestureCommand(on: .end, run: "end-command"),
+      ]
+      return both
+    }(),
+    gesture(.nativeMove),
+    gesture(.resize, .held, bringsToFront: true),
+    gesture(.resize, mode: .symmetric),
+    gesture(.resize, mode: .aspectRatio),
+    gesture(.resize, nearest: true),
+  ]
+  let times = [0.2, 1.3, 1.9, GestureDemo.stillTime, 3.4]
+  render(
+    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+      ForEach(gestures.indices, id: \.self) { row in
+        GridRow {
+          Text(gestures[row].label).font(.subheadline).frame(maxWidth: 160, alignment: .leading)
+          ForEach(times, id: \.self) { time in
+            GestureDiagram(content: .scene(GestureDemo(gesture: gestures[row]).scene(at: time)))
+          }
+        }
+      }
+    }
+    .padding(16),
+    to: path)
 }
 
 @MainActor

@@ -1,9 +1,66 @@
+import CoreGraphics
+import Foundation
+import PoltergeistCore
 import Testing
 
 @testable import Poltergeist
 
 @MainActor
 @Suite struct InspectorStateTests {
+  private func session(asked: CGRect, took: CGRect?) -> SessionSnapshot {
+    let start = CGRect(x: 100, y: 100, width: 400, height: 300)
+    return SessionSnapshot(
+      gesture: WindowGesture(operation: .resize, modifiers: [.fn]),
+      window: WindowInfo(
+        processID: 1234, bundleIdentifier: nil, applicationName: "Editor", title: nil,
+        windowID: nil, frame: start, canMove: true, canResize: true, isFullScreen: false,
+        lookup: .hitTest),
+      corner: .bottomRight, startFrame: start, startPointer: CGPoint(x: 490, y: 390),
+      pointer: CGPoint(x: 690, y: 390), targetFrame: asked, actualFrame: took)
+  }
+
+  /// An application that refuses the size asked for is drawn at the size it
+  /// took, as the Got row says.
+  @Test func theDiagramDrawsTheFrameTheApplicationTook() {
+    let state = InspectorState()
+    let asked = CGRect(x: 100, y: 100, width: 600, height: 300)
+    let took = CGRect(x: 100, y: 100, width: 500, height: 300)
+    state.receive(.session(session(asked: asked, took: took)))
+    let expected = GestureScene.live(
+      gesture: WindowGesture(operation: .resize, modifiers: [.fn]), corner: .bottomRight,
+      start: CGRect(x: 100, y: 100, width: 400, height: 300), frame: took,
+      pointer: CGPoint(x: 690, y: 390), screen: nil)
+    #expect(state.diagram == .scene(expected))
+
+    state.receive(.session(session(asked: asked, took: nil)))
+    guard case .scene(let unread) = state.diagram else {
+      Issue.record("not live")
+      return
+    }
+    #expect(unread.window.width > expected.window.width)  // not read back: what was asked
+  }
+
+  @Test func theLastGesturesDemoStartsWhenItEnded() {
+    let state = InspectorState()
+    state.now = Clock().read
+    #expect(state.diagram == .scene(.idle))
+    let frame = CGRect(x: 100, y: 100, width: 400, height: 300)
+    state.receive(.session(session(asked: frame, took: frame)))
+    let before = state.now()
+    state.receive(.session(nil))
+    guard case .demo(let demo, let since) = state.diagram else {
+      Issue.record("no demo after the gesture")
+      return
+    }
+    #expect(demo.gesture.operation == .resize)
+    #expect(since >= before)
+    // Opened later: from the beginning again, not halfway through.
+    state.setVisible(true)
+    guard case .demo(_, let opened) = state.diagram else { return }
+    #expect(opened > since)
+    state.setVisible(false)
+  }
+
   @Test func errorsLoggedWhileTheWindowIsClosedAreCounted() {
     let state = InspectorState()
     state.append("a command failed", level: .error)

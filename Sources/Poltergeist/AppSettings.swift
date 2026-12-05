@@ -63,6 +63,21 @@ final class AppSettings {
     }
   }
 
+  /// The documented preferences (`PreferenceKey`), every option written
+  /// out, for a file to keep with one's dotfiles and give back to
+  /// `defaults import`. A gesture entry that cannot be read is kept as it is,
+  /// as the settings window keeps it.
+  func exported() -> [String: Any] {
+    let stored = defaults.object(forKey: PreferenceKey.gestures.rawValue)
+    return [
+      PreferenceKey.enabled.rawValue: enabled,
+      PreferenceKey.showMenuBarIcon.rawValue: showMenuBarIcon,
+      PreferenceKey.showInDock.rawValue: showInDock,
+      PreferenceKey.gestures.rawValue: WindowGesture.preferenceValue(
+        of: gestures, keepingUnreadIn: stored, inFull: true),
+    ]
+  }
+
   func resetGestures() {
     defaults.removeObject(forKey: PreferenceKey.gestures.rawValue)
     reload()
@@ -99,7 +114,7 @@ final class AppSettings {
     take(defaults.bool(forKey: PreferenceKey.showInDock.rawValue), into: \.showInDock, .showInDock)
     let parsed = Self.readGestures(defaults)
     // The rows keep their identities, so what the window knows about each
-    // (expanded, being typed in) stays with it.
+    // (selected, being typed in) stays with it.
     if parsed.gestures != gestures {
       rows = GestureRow.rows(for: parsed.gestures, keeping: rows)
       changed.append(.gestures)

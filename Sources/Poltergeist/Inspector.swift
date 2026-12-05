@@ -30,6 +30,31 @@ final class InspectorState {
   var session: SessionSnapshot?
   /// The most recent gesture, kept after it ends so it can be read at leisure.
   var lastSession: SessionSnapshot?
+  /// When it ended: its demo starts from there.
+  /// When the last gesture's demo starts: when that gesture ended, or when
+  /// the inspector was opened, whichever is later.
+  private(set) var demoSince = Date()
+  /// The time, replaceable in tests.
+  @ObservationIgnored var now: () -> Date = { Date() }
+  /// The gesture in progress as it is, or else what the last one does,
+  /// played over and over; before any, just a window.
+  var diagram: GestureDiagramContent {
+    if let session {
+      return .scene(
+        .live(
+          gesture: session.gesture, corner: session.corner, start: session.startFrame,
+          // What the window did, which an application that refuses a size
+          // makes different from what was asked of it.
+          frame: session.actualFrame ?? session.targetFrame, pointer: session.pointer,
+          screen: session.screen))
+    }
+    if let lastSession {
+      return .demo(
+        GestureDemo(gesture: lastSession.gesture, nearestCorner: lastSession.corner),
+        since: demoSince)
+    }
+    return .scene(.idle)
+  }
   var log: [LogLine] = []
   /// Whether the log shows its errors only.
   var showsOnlyErrors = false
@@ -96,6 +121,7 @@ final class InspectorState {
   func setVisible(_ visible: Bool) {
     isVisible = visible
     if visible {
+      demoSince = now()
       unseenErrors = 0
       Trace.isWanted.store(true, ordering: .relaxed)
     } else {
@@ -142,17 +168,26 @@ final class InspectorState {
   func receive(_ event: WindowDriver.Event) {
     switch event {
     case .session(let snapshot):
-      session = snapshot
-      if let snapshot {
-        lastSession = snapshot
-        underPointer = snapshot.window
-      }
+      // At the driver's pace for the inspector (`reportInterval`), not the
+      // pointer's.
+      show(snapshot)
     case .probed(let info):
       isProbing = false
       if session == nil, underPointer != info { underPointer = info }
     case .noWindow:
       // The log already says why; the state row says "no usable window".
       break
+    }
+  }
+
+  /// Only what changed is assigned: every assignment redraws whatever reads
+  /// it, equal or not.
+  private func show(_ snapshot: SessionSnapshot?) {
+    if session != nil, snapshot == nil { demoSince = now() }
+    if session != snapshot { session = snapshot }
+    if let snapshot {
+      if lastSession != snapshot { lastSession = snapshot }
+      if underPointer != snapshot.window { underPointer = snapshot.window }
     }
   }
 
@@ -242,14 +277,16 @@ struct InspectorView: View {
   /// The preferences as text, for the log's **Copy** menu, asked for at the
   /// click.
   let settingsReport: () -> String
+  /// For the last gesture's demo to hold still while the next one runs.
+  var activity: GestureActivity?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 16) {
       PermissionsRow(status: status)
       // A thin line, as the settings window has above its version: the
       // permissions are about the app, the rest about what it sees.
       Divider()
-      HStack(alignment: .top, spacing: 16) {
+      HStack(alignment: .top, spacing: 32) {
         Form {
           InputSection(state: state)
           WindowSection(state: state, status: status)
@@ -261,7 +298,8 @@ struct InspectorView: View {
       LogPanel(state: state, settingsReport: settingsReport)
     }
     .padding()
-    .frame(minWidth: 720, idealWidth: 840)
+    .frame(minWidth: 760, idealWidth: 920)
+    .environment(activity)
   }
 }
 
@@ -376,7 +414,8 @@ private struct GestureFacts: View {
       // A row like the others, with a label, under the rows it draws: the
       // left column is longer, and beside them it took the values' width.
       LabeledContent {
-        GestureDiagram(state: state)
+        // Its first text, the title over the keys, lines up with the label.
+        GestureDiagram(content: state.diagram)
       } label: {
         Text("Diagram").foregroundStyle(.secondary)
       }
@@ -415,7 +454,7 @@ private struct LogPanel: View {
             Text(line.text).textSelection(.enabled)
               .foregroundStyle(Self.color(line.level))
           }
-          .font(.caption.monospaced())
+          .font(.callout.monospaced())
           .id(line.id)
         }
         .listStyle(.bordered)
@@ -457,7 +496,6 @@ private struct LogPanel: View {
         Button("Clear") { state.clearShownLog() }
           .help(state.showsOnlyErrors ? "Remove the errors from the log" : "Empty the log")
       }
-      .controlSize(.small)
     }
   }
 }

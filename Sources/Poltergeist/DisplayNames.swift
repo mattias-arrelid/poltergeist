@@ -101,35 +101,14 @@ extension WindowGesture {
     return parts.joined(separator: " · ")
   }
 
-  /// The explanation under an expanded gesture: the settings section's
-  /// footer.
-  var caption: String {
-    var parts: [String] = []
-    if operation == .nativeMove {
-      parts.append(
-        "macOS moves the window: hold ⌃⌘, press and hold anywhere in a window, and drag. "
-          + "Poltergeist announces the drag's begin and end like any other gesture.")
-    }
-    if catchesPress {
-      parts.append(
-        "Press: a press is the mouse button or the trackpad held down. This is for "
-          + "interoperability with tools that only react to a window being moved or resized "
-          + "during a press, such as tiling window managers. "
-          + (press == .held
-            ? "You press and hold yourself; Poltergeist catches the press, so the app under "
-              + "the pointer never sees a click. "
-            : "You perform the gesture without pressing anything; every other app on the "
-              + "system sees a press. ")
-          + "Such tools usually also need the window to be the focused one, so “Bring the "
-          + "window to the front” is turned on with a press; turn it off if yours does not.")
-    }
-    parts.append(
-      "Commands run in order through /bin/sh and get the window as $POLTERGEIST_WINDOW_ID, "
-        + "$POLTERGEIST_PID, … "
-        + (operation == .nativeMove
-          ? "Those set to “On begin” run as the drag starts; macOS does not wait for them."
-          : "Those set to “On begin” finish before the window starts following the pointer."))
-    return parts.joined(separator: "\n\n")
+  /// The Commands row's description: how commands run, and whether those
+  /// on begin are waited for, which depends on who moves the window.
+  var commandsDescription: String {
+    "Run in order through /bin/sh, with the window in $POLTERGEIST_WINDOW_ID, "
+      + "$POLTERGEIST_PID, … "
+      + (operation == .nativeMove
+        ? "Those on begin run as the drag starts; macOS does not wait for them."
+        : "Those on begin finish before the window starts following the pointer.")
   }
 
   private func title(keys: String) -> String {
@@ -229,6 +208,46 @@ extension WindowInfo {
   }
 }
 
+extension GestureDiagramContent {
+  /// The diagram's tooltip: what each mark in it means, only for the marks
+  /// it has.
+  var legend: String {
+    let scene: GestureScene
+    switch self {
+    case .scene(let still): scene = still
+    // The still has every mark the demo has: keys and press held, a resize's
+    // corners.
+    case .demo(let demo, _): scene = demo.scene(at: GestureDemo.stillTime)
+    }
+    guard scene.isActive else { return "No gesture yet." }
+    var lines = [
+      "Keys, Press, Commands: grey where this gesture uses one; filled while held, "
+        + "or as its commands start."
+    ]
+    switch scene.press {
+    case .none: break
+    case .real: lines.append("Filled circle under the pointer: your press.")
+    case .virtual:
+      lines.append("Dashed circle under the pointer: the press Poltergeist holds for you.")
+    }
+    if scene.dragged != nil {
+      lines.append("Filled dot: the corner that follows the pointer.")
+      lines.append(
+        scene.isAroundCenter
+          ? "Ring: the center, which stays in place."
+          : "Ring: the corner that stays in place.")
+    }
+    if scene.screen != nil {
+      lines.append("Outline: the screen the window began on.")
+    }
+    return lines.joined(separator: "\n")
+  }
+}
+
+extension CGRect {
+  var center: CGPoint { CGPoint(x: midX, y: midY) }
+}
+
 extension SessionSnapshot {
   /// How far the pointer has come since the gesture began.
   var pointerDelta: String {
@@ -249,4 +268,32 @@ extension SessionSnapshot {
 extension String {
   /// The string, or `fallback` where it is empty.
   func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+extension GestureWarning {
+  /// - Parameter clashesWith: titles of the other enabled gestures with the
+  ///   same keys: the same sentence on every gesture involved, whatever
+  ///   their order.
+  func message(clashesWith: [String]) -> String {
+    switch self {
+    case .noKeys: "Inactive until you assign at least one key."
+    case .clash:
+      "Same keys as \(clashesWith.map { "“\($0)”" }.joined(separator: " and ")). Only the "
+        + "first of them in the list will fire."
+    case .nativeDragOff: "Does nothing yet: macOS native window dragging is turned off."
+    case .nativeDragKeys:
+      "Same keys as macOS native window dragging (⌃⌘ with a press), which is turned on. "
+        + "Holding them will trigger this gesture too."
+    }
+  }
+}
+
+extension GestureEvent.Phase {
+  /// As the preview's command caps say it.
+  var displayName: String {
+    switch self {
+    case .begin: "begin"
+    case .end: "end"
+    }
+  }
 }
