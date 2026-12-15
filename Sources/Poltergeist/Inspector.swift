@@ -71,6 +71,14 @@ final class InspectorState {
     didSet { Trace.isSystemLogged.store(isSystemLogged, ordering: .relaxed) }
   }
 
+  /// Whether the window under the pointer is asked of its application, for
+  /// its title and what a gesture can do with it, rather than read from the
+  /// window list alone. Off at every launch: on macOS 27.3 every application
+  /// asked shows in the menu bar as controlled by Poltergeist, and under a
+  /// grant for chosen apps one not chosen would be asked at a hover
+  /// (docs/permissions.md).
+  var asksApplications = false
+
   @ObservationIgnored private var nextLineID = 0
   @ObservationIgnored private var isProbing = false
   @ObservationIgnored private var lastProbe = Date.distantPast
@@ -134,11 +142,11 @@ final class InspectorState {
   /// Takes in what the gesture controller sees, at pointer rate. Assigns only
   /// what changed.
   ///
-  /// - Parameter probe: asks for the window under a point; the answer comes
-  ///   back through `receive`.
+  /// - Parameter probe: asks for the window under a point, and whether to ask
+  ///   its application; the answer comes back through `receive`.
   func observe(
     held: ModifierSet, pointer: CGPoint, press: String, candidate: WindowGesture?,
-    active: WindowGesture?, probe: (CGPoint) -> Void
+    active: WindowGesture?, probe: (CGPoint, _ asking: Bool) -> Void
   ) {
     let now = Date()
     // Keys and gesture state are shown promptly; only the pointer position —
@@ -161,7 +169,7 @@ final class InspectorState {
       receive(.probed(own.info))
     } else {
       isProbing = true
-      probe(pointer)
+      probe(pointer, asksApplications)
     }
   }
 
@@ -174,7 +182,7 @@ final class InspectorState {
     case .probed(let info):
       isProbing = false
       if session == nil, underPointer != info { underPointer = info }
-    case .noWindow:
+    case .noWindow, .notChosen:
       // The log already says why; the state row says "no usable window".
       break
     }
@@ -312,32 +320,43 @@ private struct PermissionsRow: View {
 
   var body: some View {
     HStack(spacing: 20) {
+      // Named by what it allows: "Permission" said nothing once macOS let
+      // it cover some apps only.
+      switch status.grant {
+      case .all:
+        Status("Can control all apps", tone: .allowed, help: permissionHelp)
+      case .chosenApps:
+        Status("Can control chosen apps", tone: .partly, help: permissionHelp)
+      case .none:
+        Status("Can control no apps", tone: .missing, help: permissionHelp)
+      }
       Status(
-        "Permission", isOK: status.isGranted, isNeeded: true,
-        help: InspectorText.permissionHelp(isGranted: status.isGranted, pane: Permission.pane))
-      Status(
-        "Post events", isOK: status.mayPostEvents, isNeeded: false,
-        help: InspectorText.postEventsHelp(isAllowed: status.mayPostEvents, pane: Permission.pane))
-      Status(
-        "Input monitoring", isOK: status.mayListenToInput, isNeeded: false,
-        help: InspectorText.inputMonitoringHelp(isAllowed: status.mayListenToInput))
+        "Virtual press", tone: status.mayPostEvents ? .allowed : .partly,
+        help: InspectorText.postEventsHelp(
+          isAllowed: status.mayPostEvents, grant: status.grant, pane: Permission.pane))
     }
     .font(.callout)
   }
+
+  private var permissionHelp: String {
+    InspectorText.permissionHelp(grant: status.grant, pane: Permission.pane)
+  }
 }
 
-/// A check when it is there; when it is not, red if nothing works without it,
-/// orange if only something does.
+/// One thing Poltergeist asks macOS for: a check when it is there; when it
+/// is not, red if nothing works without it, orange if something does not.
 private struct Status: View {
+  enum Tone {
+    case allowed, partly, missing
+  }
+
   let title: String
-  let isOK: Bool
-  let isNeeded: Bool
+  let tone: Tone
   let help: String
 
-  init(_ title: String, isOK: Bool, isNeeded: Bool, help: String) {
+  init(_ title: String, tone: Tone, help: String) {
     self.title = title
-    self.isOK = isOK
-    self.isNeeded = isNeeded
+    self.tone = tone
     self.help = help
   }
 
@@ -345,8 +364,14 @@ private struct Status: View {
     Label {
       Text(title)
     } icon: {
-      Image(systemName: isOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-        .foregroundStyle(isOK ? .green : isNeeded ? .red : .orange)
+      switch tone {
+      case .allowed:
+        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+      case .partly:
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      case .missing:
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+      }
     }
     .help(help)
   }
@@ -372,7 +397,7 @@ private struct InputSection: View {
 }
 
 private struct WindowSection: View {
-  let state: InspectorState
+  @Bindable var state: InspectorState
   let status: SystemStatus
 
   var body: some View {
@@ -385,6 +410,13 @@ private struct WindowSection: View {
       Fact("Frame", window.map { InspectorText.rect($0.frame) } ?? "—")
       Fact("Can", window?.capabilities ?? "—")
       Fact("Found by", window?.lookup.rawValue ?? "—")
+      Toggle(isOn: $state.asksApplications) {
+        Text("Ask its app").foregroundStyle(.secondary)
+      }
+      .help(
+        "Ask the application under the pointer about its window, for its title and what a "
+          + "gesture can do with it. macOS then shows Poltergeist as controlling every app the "
+          + "pointer passes over. Off again when Poltergeist quits.")
     } header: {
       Heading("Window under pointer")
     }

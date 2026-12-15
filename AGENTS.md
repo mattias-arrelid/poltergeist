@@ -5,10 +5,9 @@ pointer, with any number of gestures that emit begin/end signals. `README.md`
 is kept short; `docs/reference.md` describes the behaviour. Its preferences
 and signal tables are a public interface, which `ReferenceDocTests` holds to
 `PreferenceKey`, `WindowGesture` and `GestureEvent`. `docs/permissions.md`
-says how macOS answers about the permission, as measured, and
-`docs/macos-27.3.md` lists what macOS 27.3's permission changes may break and
-how to test it; read both before touching the permission, and update them
-when something is measured or settled.
+says how macOS answers about the permission, as measured, and what macOS 27.3
+changed; read it before touching the permission, and update it when something
+is measured.
 
 ## Commands
 
@@ -110,9 +109,13 @@ agent's configuration:
   inspector is opened. Every refused gesture is an error (refused moves and
   resizes within one gesture are one). While the permission is missing the
   icon carries the warning sign too, and the menu's first item opens
-  Settings. A refusal opens no window; only at launch, without the
-  permission, does the settings window come up by itself, to say what is
-  needed. `traceWarning()` is for what did not work and is not the user's to
+  Settings. The settings window comes up by itself only at launch, without
+  the permission, to say what is needed, and (macOS 27.3) at the second
+  gesture refused on the same app that is not one of the chosen apps, once
+  the gesture is over, once per app per launch (`ChosenAppsOffer`, in
+  Core). Every such refusal first asks macOS, which shows its own prompt
+  for an app set to *Ask First*: nothing tells that app from one not
+  chosen before the user answers. Any other refusal opens no window. `traceWarning()` is for what did not work and is not the user's to
   fix (an application that did not answer): kept and shown in orange, but
   not counted on the icon.
   A message passed to `trace()` or `traceDetail()` is evaluated only while
@@ -181,8 +184,10 @@ The code has to build with the Command Line Tools too:
 - `dev.py render <dir>` writes `settings-general.png`,
   `settings-gestures.png`, `settings-selected-later.png` (a gesture selected
   after the first layout, as a user does it),
-  `settings-permission-needed.png` (both tabs as without the permission,
-  with the icon to drag into System Settings),
+  `settings-permission-needed.png` (both tabs as without the permission;
+  on macOS 27.3 with how to add Poltergeist in the pane),
+  `settings-chosen-apps.png` (allowed for chosen apps, after a gesture on
+  one that is not),
   `inspector.png`, `inspector-empty.png`, `status-icons.png` (the menu
   bar icon, enlarged, without and with the warning sign) and
   `gesture-diagrams.png` (each kind of gesture's demo at moments through
@@ -245,18 +250,27 @@ import` in the one file that needs it.
   `com.apple.tcc.access.changed`, after every change to any permission,
   and every 2 s while a window is open (`SystemStatus.poll`), in case it
   does not come.
-  Posting events and Input Monitoring are asked of tccd too, as allowed by
-  the Accessibility grant or by an entry of their own: the grant covers
-  both, and with no entry of its own tccd says no to the service while
+  Posting events is asked of tccd too, as allowed by the Accessibility
+  grant or by an entry of its own: the grant covers it (and Input
+  Monitoring, which Poltergeist does not need: the key monitors work
+  without it, also under a grant for chosen apps on 27.3), and with no entry of its own tccd says no to the service while
   `CGPreflight…Access()` rightly says yes. Those two answer from a cache in
   this process as well, and kept saying yes after the grant was revoked.
-- No other application is asked anything while tccd says the permission is
-  missing (`Permission.lastKnownGranted`, checked in `AXWindow.find`): one
-  asked then goes on refusing after the grant, until Poltergeist restarts.
-- Otherwise, never ask `AXIsProcessTrusted()` whether to make an
-  Accessibility call: make it, and read its `AXError` (`AccessibilityFailure`,
-  in Core). From macOS 27.3 the permission can cover some applications and
-  not others, and only the answer to the call says which.
+- No other application is asked anything while the permission is missing
+  (`Permission.lastKnownGrant`, checked in `AXWindow.find`): one asked then
+  goes on refusing after the grant, until Poltergeist restarts.
+- From macOS 27.3 the permission can cover chosen apps only
+  (`PermissionGrant.chosenApps`, in Core): tccd then says no to the
+  permission, and Poltergeist is in the list, which on 27.3 has no switch.
+  Under that grant an application is asked nothing until
+  `AXIsProcessTrustedWithOptions` with a target (`Permission.mayControl`)
+  says it is one of them: asked, one not chosen refuses, or under *Ask
+  First* asks the user in mid-gesture. That check is current (measured:
+  an app chosen while Poltergeist ran was allowed at the next ask). The
+  hit-test is skipped: the system-wide element fails under that grant.
+- Beyond those two checks, make the Accessibility call and read its
+  `AXError` (`AccessibilityFailure`, in Core): the check is advisory, and
+  only the answer to the call is the last word.
   `AXIsProcessTrusted()` is not asked at all, unless tccd cannot be: while
   Poltergeist is not trusted, asking it adds Poltergeist to the list in
   System Settings, switched off. A refused move or resize is logged once per
@@ -276,6 +290,12 @@ import` in the one file that needs it.
   skipped and the application left alone for 250 ms. The unanswered pointer
   is asked for again after that, unless a newer one came: it may be the
   gesture's last. The quiet holds up only its own gesture's updates.
+- The inspector asks no application about the window under the pointer
+  unless its **Ask its app** switch is on (off at every launch): it reads
+  the window list (`AXWindow.listed`). On macOS 27.3 every application
+  asked shows in the menu bar as controlled by Poltergeist, and under a
+  grant for chosen apps a hover would ask apps not chosen. Only a gesture
+  asks, and only the window it acts on.
 - Keep the main thread quiet at pointer rate. Mouse events arrive ~100×/s. The
   inspector has one view per section, a 20 Hz pointer readout, takes its log
   lines in batches (every 50 ms at most), and is not fed while the run loop is

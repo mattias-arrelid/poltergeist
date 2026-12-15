@@ -127,20 +127,57 @@ extension PermissionPane {
       + "System Settings → \(path)."
   }
 
-  /// Next to the app's icon, while the permission is missing. Says which
-  /// list, and that the icon is what to drag: "drag Poltergeist" read as
-  /// something to find elsewhere.
-  var dragInstruction: String {
-    "If Poltergeist is not in the \(name) list in System Settings, drag this icon into it."
-  }
-
-  /// The icon's tooltip and VoiceOver hint.
-  var dragHint: String {
-    "Drag into the \(name) list in System Settings"
+  /// Under the permission row while the permission is missing: that nothing
+  /// works without it, and how to give it. Where macOS shows no dialog of
+  /// its own (27.3), how to add Poltergeist in the pane, as the pane has it
+  /// (measured on 26C62), and what each choice there means. The button
+  /// comes first: its ask is what lists Poltergeist under Recently
+  /// Requested (`PermissionStep.askAndOpenSettings`); opened by hand, the
+  /// pane does not offer it.
+  ///
+  /// - Parameter step: what the button above does, and so what it is called.
+  func missingExplanation(for step: PermissionStep) -> String {
+    switch self {
+    case .deviceControlAndDataAccess:
+      "Gestures will not work at all until you give Poltergeist permission to control other "
+        + "apps. "
+        + (step == .ask
+          ? "Click Request Access… above and follow what macOS shows."
+          : "Click Open System Settings above, and turn Poltergeist on in the list.")
+    case .systemAndAppProtectionOverride:
+      "Gestures will not work at all until you give Poltergeist permission to control one or "
+        + "more apps. Click Open System Settings above, then + under the list, and pick "
+        + "Poltergeist under Recently Requested. Override System Protections lets Poltergeist "
+        + "control any app. Choose Apps limits it to the apps you pick, and prevents "
+        + "Poltergeist from performing virtual button presses."
+    }
   }
 }
 
 // MARK: - Inspector
+
+/// The settings window's rows under the permission, on macOS 27.3.
+enum PermissionText {
+  /// Under the permission row while Poltergeist may control chosen apps
+  /// only: what that costs, and the way to all apps. Poltergeist is made to
+  /// move any window, so this nudges rather than reassures.
+  static let chosenAppsExplanation =
+    "Gestures work on the windows of the apps you have granted Poltergeist access to control, "
+    + "and do nothing in other apps. Gestures with a virtual press also don't play well with "
+    + "window managers such as AeroSpace: they can't tell that Poltergeist is moving or "
+    + "resizing the window, and may put it back when you let go.\n\n"
+    + "Poltergeist works best when you grant it access to control all apps. To do so, remove "
+    + "Poltergeist from the list in System Settings, add it again, and choose Override System "
+    + "Protections."
+
+  /// The settings row for an app a gesture was refused on under a grant for
+  /// chosen apps.
+  static func refusedAppExplanation(_ name: String) -> String {
+    "You have not granted Poltergeist access to control \(name), or it is set to Ask First and "
+      + "you clicked Not Now. In System Settings, click ⓘ beside Poltergeist, add \(name) with "
+      + "+ if it is not there, and set it to Always."
+  }
+}
 
 enum InspectorText {
   static func point(_ point: CGPoint) -> String {
@@ -169,27 +206,32 @@ enum InspectorText {
   // The permissions' tooltips: what the user can and cannot do, in plain
   // words, and where to change it.
 
-  static func permissionHelp(isGranted: Bool, pane: PermissionPane) -> String {
-    isGranted
-      ? "Allowed. Gestures can move and resize other apps' windows."
-      : "Not allowed. Gestures do nothing to other apps' windows. To allow it, turn "
-        + "Poltergeist on in System Settings → \(pane.path)."
+  static func permissionHelp(grant: PermissionGrant, pane: PermissionPane) -> String {
+    switch grant {
+    case .all:
+      "Allowed. Gestures can move and resize other apps' windows."
+    case .chosenApps:
+      "Chosen apps only. Gestures move and resize the windows of the apps chosen for "
+        + "Poltergeist in System Settings → \(pane.path), and do nothing to others."
+    case .none:
+      "Not allowed. Gestures do nothing to other apps' windows. To allow it, allow "
+        + "Poltergeist in System Settings → \(pane.path)."
+    }
   }
 
-  static func postEventsHelp(isAllowed: Bool, pane: PermissionPane) -> String {
-    isAllowed
-      ? "Allowed. Gestures with a virtual press can press for you."
-      : "Not allowed. Gestures with a virtual press may not work: the press Poltergeist "
-        + "makes for you may never arrive. Other gestures are not affected. To allow it, "
-        + "turn Poltergeist on in System Settings → \(pane.path)."
-  }
-
-  static func inputMonitoringHelp(isAllowed: Bool) -> String {
-    isAllowed
-      ? "Allowed. Poltergeist does not need it so far."
-      : "Not allowed. Nothing is lost: Poltergeist sees your keys without it. If a gesture "
-        + "ever does not start when you hold its keys, allowing it in System Settings → "
-        + "Privacy & Security → Input Monitoring may help."
+  static func postEventsHelp(isAllowed: Bool, grant: PermissionGrant, pane: PermissionPane)
+    -> String
+  {
+    if isAllowed { return "Allowed. Poltergeist can perform virtual button presses for you." }
+    if grant == .chosenApps {
+      return
+        "Not allowed. Poltergeist can perform virtual button presses for you only when you have "
+        + "granted it access to control all apps. Gestures with a virtual press still work, but "
+        + "a window manager such as AeroSpace may put the window back when you let go."
+    }
+    return "Not allowed. Gestures with a virtual press may not work: the press Poltergeist "
+      + "makes for you may never arrive. Other gestures are not affected. To allow it, "
+      + "allow Poltergeist in System Settings → \(pane.path)."
   }
 }
 
@@ -202,6 +244,7 @@ extension WindowInfo {
 
   /// What a gesture can do with the window: the *Can* row.
   var capabilities: String {
+    if lookup == .windowListOnly { return "— its application not asked" }
     if isFullScreen { return "nothing — full screen" }
     let abilities = [canMove ? "move" : nil, canResize ? "resize" : nil].compactMap { $0 }
     return abilities.isEmpty ? "nothing — fixed window" : abilities.joined(separator: ", ")
@@ -284,6 +327,11 @@ extension GestureWarning {
     case .nativeDragKeys:
       "Same keys as macOS native window dragging (⌃⌘ with a press), which is turned on. "
         + "Holding them will trigger this gesture too."
+    case .virtualPressNeedsAllApps:
+      "The gesture works, but a window manager such as AeroSpace may put the window back "
+        + "when you let go: Poltergeist can perform virtual button presses for you only when "
+        + "you have granted it access to control all apps. To do so, remove Poltergeist from the list in System Settings, add it again, "
+        + "and choose Override System Protections."
     }
   }
 }

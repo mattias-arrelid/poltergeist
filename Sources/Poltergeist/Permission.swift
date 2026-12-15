@@ -9,6 +9,8 @@ import PoltergeistCore
 import Synchronization
 import notify
 
+extension PermissionGrant: AtomicRepresentable {}
+
 /// The permission Poltergeist needs to move and resize other apps' windows:
 /// everything the app asks macOS about it, and the way to System Settings.
 /// What to do with the answers is decided in Core (`PermissionPane`,
@@ -33,8 +35,20 @@ enum Permission {
     tccAllows(accessibilityService) ?? AXIsProcessTrusted()
   }
 
-  /// `isGranted` as last read, for any thread: whether other applications
-  /// may be asked anything at all (`AXWindow.find`). Kept by `SystemStatus`,
+  /// How far the permission goes: for every application, for the ones the
+  /// user chose (macOS 27.3), or not at all. What the windows show, and
+  /// whether other applications may be asked anything.
+  static var grant: PermissionGrant {
+    // The list is asked about only where it matters: each is a question to
+    // tccd, and this is asked at every gesture's begin.
+    let isAllowedForAll = isGranted
+    return PermissionGrant(
+      isAllowedForAll: isAllowedForAll, isListed: isAllowedForAll ? true : isListed, pane: pane)
+  }
+
+  /// `grant` as last read, for any thread: whether other applications
+  /// may be asked anything at all, and whether each must be checked first
+  /// (`AXWindow.find`). Kept by `SystemStatus`,
   /// which reads it again whenever tccd says a permission changed, and read
   /// afresh at every gesture's begin (`WindowDriver`), so that a missed
   /// announcement costs at most the inspector's view of one window.
@@ -48,7 +62,25 @@ enum Permission {
   /// 27.2.1). Asked only after the grant, they answer (as Rectangle and
   /// AeroSpace, which wait for the grant, find). The other way round, after a
   /// revoke some applications went on answering; Poltergeist now stops asking.
-  static let lastKnownGranted = Atomic<Bool>(isGranted)
+  ///
+  /// Under a grant for chosen apps, an application is asked only once
+  /// `mayControl` says it is one of them: one not chosen refuses, or under
+  /// *Ask First* asks the user in mid-gesture.
+  static let lastKnownGrant = Atomic<PermissionGrant>(grant)
+
+  /// Whether Poltergeist may control the application with
+  /// `bundleIdentifier`, because it may control every application or (macOS
+  /// 27.3) the user chose this one: `AXIsProcessTrustedWithOptions` with
+  /// `kAXTrustedCheckOptionTargetBundleIdentifier`, which is current (an app
+  /// added in System Settings while Poltergeist ran was allowed at the next
+  /// ask, 26C62). Before 27.3 there is no such check, and no grant for some
+  /// apps only: the answer is the permission's, the same for every
+  /// application. Asked only while Poltergeist is in the list: asked
+  /// otherwise, the trust checks add it there.
+  static func mayControl(_ bundleIdentifier: String) -> Bool {
+    isTrusted(target: bundleIdentifier as CFString)
+      ?? (lastKnownGrant.load(ordering: .relaxed) == .all)
+  }
 
   /// Whether macOS lets Poltergeist post events, as the virtual press does.
   /// A TCC service of its own (PostEvent), listed with the permission in
@@ -57,15 +89,6 @@ enum Permission {
   /// thread 858535).
   static var mayPostEvents: Bool {
     coveredByThePermission(postEventService) ?? CGPreflightPostEventAccess()
-  }
-
-  /// Whether macOS lets Poltergeist listen to input from other apps (Input
-  /// Monitoring, TCC service ListenEvent). Not needed so far: the global
-  /// monitors see the keys with the permission alone. On macOS 27.3,
-  /// listen-only event taps need it (docs/macos-27.3.md), and the monitors
-  /// may too.
-  static var mayListenToInput: Bool {
-    coveredByThePermission(listenEventService) ?? CGPreflightListenEventAccess()
   }
 
   /// Asks tccd whether `service` is allowed: by an entry of its own, or by
@@ -91,8 +114,8 @@ enum Permission {
   /// misled twice when read as current. `AXIsProcessTrusted()` is not in
   /// it: asking it adds Poltergeist to the list (see `isGranted`), and a
   /// report must not change what it reports. For a report from
-  /// a macOS whose rules are not known yet (docs/macos-27.3.md). Asks tccd
-  /// three times, about 10 ms each: not for anything frequent.
+  /// a macOS whose rules are not known yet. Asks tccd
+  /// several times, about 10 ms each: not for anything frequent.
   static var report: [String] {
     let version = ProcessInfo.processInfo.operatingSystemVersion
     func answer(_ allowed: Bool?) -> String { allowed.map { $0 ? "yes" : "no" } ?? "cannot ask" }
@@ -104,12 +127,88 @@ enum Permission {
         + (preflightAnswer.map { " (TCCAccessPreflightWithAuditToken \($0))" } ?? ""),
       "tccd \(postEventService), own entry: \(answer(tccAllows(postEventService)))",
       "tccd \(listenEventService), own entry: \(answer(tccAllows(listenEventService)))",
+    ] + targetReport + [
       "CGPreflightPostEventAccess (cached in this process): "
         + answer(CGPreflightPostEventAccess()),
       "CGPreflightListenEventAccess (cached in this process): "
         + answer(CGPreflightListenEventAccess()),
     ]
   }
+
+  /// What `AXIsProcessTrustedWithOptions` says with a target (macOS 27.3):
+  /// for every application, and for each running one with a window of its
+  /// own. Asked only while Poltergeist is in the list: asked otherwise, the
+  /// trust checks add it there (see `isGranted`), and a report must not
+  /// change what it reports. The answers are current (docs/permissions.md).
+  private static var targetReport: [String] {
+    let label = "AXIsProcessTrustedWithOptions with a target (27.3)"
+    guard let allApplications = targetAllApplications else { return ["\(label): not available"] }
+    guard isListed == true else { return ["\(label): not asked, Poltergeist is not in the list"] }
+    let applications = NSWorkspace.shared.runningApplications
+      .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }
+      .compactMap { application in
+        application.bundleIdentifier.map { (application.localizedName ?? $0, $0) }
+      }
+      .sorted { $0.0 < $1.0 }
+    let allowed = applications.filter { isTrusted(target: $0.1 as CFString) == true }
+    let refused = applications.filter { isTrusted(target: $0.1 as CFString) != true }
+    func names(_ list: [(String, String)]) -> String {
+      list.isEmpty ? "none" : list.map(\.0).joined(separator: ", ")
+    }
+    return [
+      "\(label), all applications: "
+        + (isTrusted(target: allApplications) == true ? "yes" : "no"),
+      "\(label), allowed: \(names(allowed))",
+      "\(label), not allowed: \(names(refused))",
+    ]
+  }
+
+  /// Asks macOS, with the prompt option, to let Poltergeist control the
+  /// application with `bundleIdentifier`. For an app set to *Ask First* it
+  /// brings up macOS's "Allow … to temporarily control …?"; for one not
+  /// chosen it shows nothing (measured on 26C62). It answers at once, before
+  /// the user does, so its answer says nothing.
+  @MainActor
+  static func askToControl(_ bundleIdentifier: String) {
+    guard let key = targetOption else { return }
+    let options =
+      [key: bundleIdentifier as CFString, kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true]
+      as CFDictionary
+    _ = AXIsProcessTrustedWithOptions(options)
+    trace("asked macOS to let Poltergeist control \(bundleIdentifier)")
+  }
+
+  /// `AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier`
+  /// set to `target`, without the prompt; `nil` before macOS 27.3.
+  private static func isTrusted(target: CFString) -> Bool? {
+    guard let key = targetOption else { return nil }
+    return AXIsProcessTrustedWithOptions([key: target] as CFDictionary)
+  }
+
+  /// `kAXTrustedCheckOptionTargetBundleIdentifier` and
+  /// `kAXTrustedCheckTargetAllApplications`, new in macOS 27.3. Looked up at
+  /// run time, by name, so that the app still builds with SDKs that do not
+  /// declare them (the CodeQL job builds with Xcode 26) and runs where they
+  /// are not; the header says to use the constant, not its value.
+  ///
+  /// `nonisolated(unsafe)`: constant strings, which Swift does not know are
+  /// safe to share.
+  private nonisolated(unsafe) static let targetOption =
+    hiServicesString("kAXTrustedCheckOptionTargetBundleIdentifier")
+  private nonisolated(unsafe) static let targetAllApplications =
+    hiServicesString("kAXTrustedCheckTargetAllApplications")
+
+  /// The `CFStringRef` HIServices exports under `symbol`.
+  private static func hiServicesString(_ symbol: String) -> CFString? {
+    guard let framework = dlopen(hiServicesPath, RTLD_LAZY),
+      let address = dlsym(framework, symbol)
+    else { return nil }
+    return address.load(as: Unmanaged<CFString>?.self)?.takeUnretainedValue()
+  }
+
+  /// Where the Accessibility API lives. The SDK has no constant for the path.
+  private static let hiServicesPath =
+    "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/HIServices"
 
   /// Calls `handler` on the main thread whenever a permission changes, any
   /// app's: tccd says nothing about which. It posts the Darwin notification
@@ -146,9 +245,8 @@ enum Permission {
   ///
   /// Not `TCCAccessPreflight`, which takes no audit token: it keeps its
   /// first answer through the run. It still said Poltergeist was in the
-  /// list after it was removed, so the button no longer asked and the hint
-  /// to drag the icon in was gone; and still said it was not after asking
-  /// had added it.
+  /// list after it was removed, so the button no longer asked; and still
+  /// said it was not after asking had added it.
   static var isListed: Bool? {
     preflightAnswer.map { $0 != preflightNoEntry }
   }
@@ -161,14 +259,6 @@ enum Permission {
   /// `TCCAccessPreflightWithAuditToken`'s answer while there is no entry,
   /// as measured; TCC.framework declares no names for its answers.
   private static let preflightNoEntry: Int32 = 2
-
-  /// The app, to be dragged into the list in System Settings, which adds it
-  /// as + would. `nil` for a bare binary, as Xcode runs it: there is no app
-  /// to add, and the list only takes apps.
-  static var applicationURL: URL? {
-    let url = Bundle.main.bundleURL
-    return url.pathExtension == "app" ? url : nil
-  }
 
   // MARK: Private to macOS
   //
@@ -253,6 +343,7 @@ enum Permission {
     }
   }
 
+  @MainActor
   private static func ask() {
     let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
     _ = AXIsProcessTrustedWithOptions(options)

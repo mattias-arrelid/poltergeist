@@ -413,3 +413,22 @@ extension WindowGesture {
     return Option(preferenceName: name)
   }
 }
+
+extension WindowGesture {
+  /// The gestures as they can run. Where a virtual press cannot arrive
+  /// (`PermissionGrant.virtualPressArrives`), a gesture with one runs
+  /// without it, as a click-free gesture does: the window still moves and
+  /// resizes, only window managers do not see a drag. Waiting for a press
+  /// that never comes, it did nothing at all.
+  public static func runnable(
+    _ gestures: [WindowGesture], virtualPressArrives: Bool
+  ) -> [WindowGesture] {
+    guard !virtualPressArrives else { return gestures }
+    return gestures.map { gesture in
+      guard gesture.press == .virtual else { return gesture }
+      var runnable = gesture
+      runnable.press = .none
+      return runnable
+    }
+  }
+}

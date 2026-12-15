@@ -89,6 +89,19 @@ Device Control and Data Access** on macOS 27.0 to 27.2, and under **Privacy &
 Security → System & App Protection Override** from macOS 27.3. The settings
 window names the one your Mac has.
 
+From macOS 27.3 you choose how far the permission goes:
+
+- **Override System Protections**: every app. Everything works.
+- **Choose Apps**: the apps you pick, each set to **Always** or **Ask First**
+  (macOS asks again every day). Gestures do nothing in other apps; the second
+  one you try on the same app opens the settings window, which says how to add
+  it. Poltergeist cannot make a virtual press, so a gesture with one runs
+  without it, and AeroSpace puts a tiled window back when you let go.
+
+To go from chosen apps to every app, remove Poltergeist from the list and add
+it again. With either choice, macOS lists in the menu bar which apps
+Poltergeist controlled, and when.
+
 Commands run with that permission, and the list of
 commands is an ordinary preference that any program running as you can
 change. Granting Poltergeist the permission therefore grants it, in effect, to
@@ -147,7 +160,11 @@ defaults import com.arrelid.poltergeist poltergeist.plist
 ## Debugging
 
 **Inspector** in the menu shows the keys held, the window under the
-pointer, the gesture in progress and a log of signals and commands. A failed
+pointer, the gesture in progress and a log of signals and commands. The
+window under the pointer comes from the window list, asking its app
+nothing; **Ask its app** adds its title and what a gesture can do with it,
+until Poltergeist quits, and macOS then shows Poltergeist as controlling
+every app the pointer passes over. A failed
 command, and a gesture macOS refuses for want of the permission, are logged
 in red, and the menu bar icon carries a warning sign until you look.
 While the permission is missing the icon carries the sign as well, and the

@@ -61,14 +61,23 @@ import Testing
     }
   }
 
-  @Test func theIconSaysWhichListToDragItInto() {
+  /// Without the permission the row leads with what that costs; where
+  /// macOS shows no dialog (27.3), it says how to add Poltergeist in the pane.
+  @Test func withoutThePermissionTheRowSaysNothingWorksAndHowToGiveIt() {
+    let newer = PermissionPane.systemAndAppProtectionOverride
+      .missingExplanation(for: .askAndOpenSettings)
+    #expect(newer.hasPrefix("Gestures will not work at all until you give "))
+    #expect(newer.contains("Click Open System Settings above"))
+    #expect(newer.contains("then + under the list"))
+    #expect(newer.contains("Recently Requested"))
+  }
+
+  /// The row names the button as it is labelled.
+  @Test func beforeThePaneIsRenamedTheRowFollowsTheButton() {
+    let older = PermissionPane.deviceControlAndDataAccess
+    #expect(older.missingExplanation(for: .ask).contains("Click Request Access… above"))
     #expect(
-      PermissionPane.deviceControlAndDataAccess.dragInstruction
-        == "If Poltergeist is not in the Device Control and Data Access list in System Settings, "
-        + "drag this icon into it.")
-    #expect(
-      PermissionPane.systemAndAppProtectionOverride.dragHint
-        == "Drag into the System & App Protection Override list in System Settings")
+      older.missingExplanation(for: .openSettings).contains("Click Open System Settings above"))
   }
 
   // MARK: Gesture summary and descriptions
@@ -133,28 +142,29 @@ import Testing
   @Test func thePermissionTooltipsSayWhatIsLostAndWhereToAllowIt() {
     let pane = PermissionPane.deviceControlAndDataAccess
     for missing in [
-      InspectorText.permissionHelp(isGranted: false, pane: pane),
-      InspectorText.postEventsHelp(isAllowed: false, pane: pane),
+      InspectorText.permissionHelp(grant: .none, pane: pane),
+      InspectorText.postEventsHelp(isAllowed: false, grant: .none, pane: pane),
     ] {
       #expect(missing.hasPrefix("Not allowed. "))
       #expect(missing.hasSuffix("System Settings → \(pane.path)."))
     }
+    #expect(InspectorText.permissionHelp(grant: .all, pane: pane).hasPrefix("Allowed. "))
+    let newer = PermissionPane.systemAndAppProtectionOverride
+    let chosen = InspectorText.permissionHelp(grant: .chosenApps, pane: newer)
+    #expect(chosen.hasPrefix("Chosen apps only. "))
+    #expect(chosen.contains("System Settings → \(newer.path)"))
     #expect(
-      InspectorText.inputMonitoringHelp(isAllowed: false).contains(
-        "Privacy & Security → Input Monitoring"))
-    #expect(InspectorText.permissionHelp(isGranted: true, pane: pane).hasPrefix("Allowed. "))
-    #expect(InspectorText.postEventsHelp(isAllowed: true, pane: pane).hasPrefix("Allowed. "))
-    #expect(InspectorText.inputMonitoringHelp(isAllowed: true).hasPrefix("Allowed. "))
+      InspectorText.postEventsHelp(isAllowed: true, grant: .all, pane: pane).hasPrefix("Allowed. "))
   }
 
   private func window(
     name: String? = "Editor", fullScreen: Bool = false, canMove: Bool = true,
-    canResize: Bool = true
+    canResize: Bool = true, lookup: AXWindow.Lookup = .hitTest
   ) -> WindowInfo {
     WindowInfo(
       processID: 1234, bundleIdentifier: name.map { _ in "com.example.editor" },
       applicationName: name, title: nil, windowID: nil, frame: .zero, canMove: canMove,
-      canResize: canResize, isFullScreen: fullScreen, lookup: .hitTest)
+      canResize: canResize, isFullScreen: fullScreen, lookup: lookup)
   }
 
   @Test func theApplicationIsNamedOrElseItsProcess() {
@@ -167,6 +177,13 @@ import Testing
     #expect(window(canResize: false).capabilities == "move")
     #expect(window(canMove: false, canResize: false).capabilities == "nothing — fixed window")
     #expect(window(fullScreen: true).capabilities == "nothing — full screen")
+  }
+
+  /// Read from the window list alone, a window's abilities are not known,
+  /// and the row does not say "nothing".
+  @Test func whatAWindowAllowsIsNotGuessedWithoutAsking() {
+    let listed = window(canMove: false, canResize: false, lookup: .windowListOnly)
+    #expect(listed.capabilities == "— its application not asked")
   }
 
   @Test func aRefusedSizeIsSaid() {

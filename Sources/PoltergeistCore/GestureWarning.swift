@@ -11,10 +11,19 @@ public enum GestureWarning: Hashable, Sendable {
   /// A gesture on ⌃⌘ without a press while macOS's own window dragging is
   /// on: holding the keys sets off both.
   case nativeDragKeys
+  /// A virtual press while it cannot arrive (macOS 27.3, Poltergeist allowed
+  /// for chosen apps only): the gesture runs without it
+  /// (`WindowGesture.runnable`).
+  case virtualPressNeedsAllApps
 
-  /// - Parameter hasClash: whether other enabled gestures have its keys.
+  /// - Parameters:
+  ///   - hasClash: whether other enabled gestures have its keys.
+  ///   - virtualPressArrives: `PermissionGrant.virtualPressArrives`, or true
+  ///     where the permission is missing altogether, which the settings
+  ///     window says on its own.
   public static func of(
-    _ gesture: WindowGesture, hasClash: Bool, isNativeDragOn: Bool
+    _ gesture: WindowGesture, hasClash: Bool, isNativeDragOn: Bool,
+    virtualPressArrives: Bool = true
   ) -> [GestureWarning] {
     guard gesture.isEnabled else { return [] }
     var warnings: [GestureWarning] = []
@@ -29,14 +38,21 @@ public enum GestureWarning: Hashable, Sendable {
     if isNativeDragOn && gesture.usesNativeDragKeys {
       warnings.append(.nativeDragKeys)
     }
+    if !virtualPressArrives && gesture.press == .virtual && gesture.operation != .nativeMove {
+      warnings.append(.virtualPressNeedsAllApps)
+    }
     return warnings
   }
+
+  /// Whether it is settled by allowing Poltergeist for every application in
+  /// System Settings.
+  public var wantsAllApps: Bool { self == .virtualPressNeedsAllApps }
 
   /// Where it is settled by macOS's native window dragging: turned on
   /// (true) or off (false). Nil where it is settled in the gesture itself.
   public var turnsNativeDrag: Bool? {
     switch self {
-    case .noKeys, .clash: nil
+    case .noKeys, .clash, .virtualPressNeedsAllApps: nil
     case .nativeDragOff: true
     case .nativeDragKeys: false
     }

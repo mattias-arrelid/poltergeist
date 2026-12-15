@@ -14,7 +14,7 @@ struct GestureSettingsView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if !status.isGranted { permissionBanner }
+      if status.grant != .all { permissionBanner }
       HStack(spacing: 0) {
         list
           .frame(minWidth: 240, idealWidth: 280, maxWidth: 340)
@@ -155,10 +155,14 @@ struct GestureSettingsView: View {
     VStack(spacing: 0) {
       HStack {
         Label(
-          "Gestures do nothing until Poltergeist is allowed in \(Permission.pane.name).",
+          status.isGranted
+            ? "You have granted Poltergeist access to control select apps only: gestures do "
+              + "nothing in other apps."
+            : "Gestures do nothing until you grant Poltergeist access in "
+              + "\(Permission.pane.name).",
           systemImage: "exclamationmark.triangle.fill"
         )
-        .foregroundStyle(.orange)
+        .foregroundStyle(status.isGranted ? .orange : .red)
         Spacer()
         let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
         Button(step == .ask ? "Request Access…" : "Open System Settings") {
@@ -201,7 +205,10 @@ struct GestureSettingsView: View {
   // MARK: Lookups
 
   private func warnings(for row: GestureRow, hasClash: Bool) -> [GestureWarning] {
-    GestureWarning.of(row.gesture, hasClash: hasClash, isNativeDragOn: status.systemDrag.isOn)
+    GestureWarning.of(
+      row.gesture, hasClash: hasClash, isNativeDragOn: status.systemDrag.isOn,
+      // Without the permission at all the tab says so on its own.
+      virtualPressArrives: status.grant.virtualPressArrives || !status.isGranted)
   }
 
   /// Presents a dialog for as long as an optional has a value.

@@ -46,6 +46,12 @@ struct GestureEditor: View {
               } label: {
                 warningLabel(message)
               }
+            } else if warning.wantsAllApps {
+              LabeledContent {
+                Button("Open System Settings") { Permission.perform(.openSettings) }
+              } label: {
+                warningLabel(message)
+              }
             } else {
               warningLabel(message)
             }
