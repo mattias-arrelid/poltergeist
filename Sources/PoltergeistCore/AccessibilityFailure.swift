@@ -15,6 +15,11 @@ public enum AccessibilityFailure: Error, Equatable, Sendable {
   /// and an application asked then goes on refusing after it is granted.
   /// No `AXError` behind it.
   case withoutPermission
+  /// Nothing was asked: on macOS 27.3, under a grant for chosen apps, the
+  /// application is not one of them. No `AXError` behind it: asked, it
+  /// would refuse (`notPermitted`), or under *Ask First* ask the user in
+  /// mid-gesture.
+  case notChosen
   /// The application did not answer in time (`kAXErrorCannotComplete`).
   case noAnswer
   /// The window or application is gone (`kAXErrorInvalidUIElement`).
@@ -35,6 +40,7 @@ public enum AccessibilityFailure: Error, Equatable, Sendable {
     switch self {
     case .notPermitted: "macOS does not let Poltergeist control it"
     case .withoutPermission: "Poltergeist does not have the permission"
+    case .notChosen: "it is not one of the apps Poltergeist may control"
     case .noAnswer: "it did not answer in time"
     case .gone: "it is gone"
     case .unsupported: "it does not support this"
@@ -47,6 +53,6 @@ public enum AccessibilityFailure: Error, Equatable, Sendable {
   /// Whether the user can fix it in System Settings: an error in the log,
   /// saying where.
   public var wantsThePermission: Bool {
-    self == .notPermitted || self == .withoutPermission
+    self == .notPermitted || self == .withoutPermission || self == .notChosen
   }
 }

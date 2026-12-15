@@ -47,7 +47,17 @@ final class GestureController {
   private var lastLoggedEventType: NSEvent.EventType?
   private var lastLoggedState = ""
 
-  init(settings: AppSettings, inspector: InspectorState, activity: GestureActivity) {
+  /// What to do about an application Poltergeist may not control, and when
+  /// (`ChosenAppsOffer`).
+  private var offer = ChosenAppsOffer()
+  /// Carries that out: asks macOS, and opens settings at the permission.
+  private let offerToAllow: (ChosenAppsOffer.Step) -> Void
+
+  init(
+    settings: AppSettings, inspector: InspectorState, activity: GestureActivity,
+    offerToAllow: @escaping (ChosenAppsOffer.Step) -> Void
+  ) {
+    self.offerToAllow = offerToAllow
     self.settings = settings
     self.inspector = inspector
     self.activity = activity
@@ -58,6 +68,10 @@ final class GestureController {
       Task { @MainActor in
         if case .noWindow(let gesture, let run) = event {
           relay.controller?.foundNoWindow(for: gesture, run: run)
+        }
+        if case .notChosen(let bundleIdentifier) = event {
+          relay.controller?.offer.refused(bundleIdentifier)
+          relay.controller?.offerIfQuiet()
         }
         inspector?.receive(event)
       }
@@ -72,6 +86,15 @@ final class GestureController {
     guard !effects.isEmpty else { return }
     trace("\(gesture.label) has no window to act on, so no virtual press either")
     perform(effects, at: ScreenSpace.pointer, waitingForEnd: false)
+  }
+
+  /// Acts on an application a gesture was refused on once that gesture is
+  /// over and the shield is down: macOS's prompt or a window opened under a
+  /// pointer still dragging would take the drag, or sit under the shield.
+  private func offerIfQuiet() {
+    if let step = offer.take(isQuiet: engine.active == nil && !shield.isUp) {
+      offerToAllow(step)
+    }
   }
 
   func start() {
@@ -193,17 +216,21 @@ final class GestureController {
     let pointer = ScreenSpace.pointer
     let systemPress = VirtualPress.systemReportsPress
     let effects = engine.handle(
-      input, held: held, systemReportsPress: systemPress, gestures: settings.gestures,
+      input, held: held, systemReportsPress: systemPress,
+      gestures: WindowGesture.runnable(
+        settings.gestures,
+        virtualPressArrives: Permission.lastKnownGrant.load(ordering: .relaxed).virtualPressArrives),
       enabled: settings.enabled)
     log(held: held, systemPress: systemPress, effects: effects)
     perform(effects, at: pointer, waitingForEnd: false)
+    offerIfQuiet()
 
     // Not while one of our own menus is open: its tracking loop shares the
     // main thread, and nothing in the inspector is worth making it stutter.
     if inspector.isVisible, RunLoop.current.currentMode != .eventTracking {
       inspector.observe(
         held: held, pointer: pointer, press: pressDescription(), candidate: engine.selected,
-        active: engine.active, probe: { [driver] in driver.probe(at: $0) })
+        active: engine.active, probe: { [driver] in driver.probe(at: $0, asking: $1) })
     }
   }
 
@@ -223,7 +250,7 @@ final class GestureController {
         // dialog and add Poltergeist to the list, switched off (macOS
         // 27.2.1). The press waits; the window lookup is refused as well,
         // and the engine drops the press (`foundNoWindow`).
-        guard Permission.lastKnownGranted.load(ordering: .relaxed) else {
+        guard Permission.lastKnownGrant.load(ordering: .relaxed).mayAsk else {
           if pressHeldBack != engine.run {
             pressHeldBack = engine.run
             trace("virtual press not posted: Poltergeist does not have the permission")
@@ -240,7 +267,7 @@ final class GestureController {
         VirtualPress.post(.leftMouseDown, at: pointer)
         engine.virtualPressPosted()
         // Posted either way: macOS's answer to the question is not known to
-        // be the last word on whether the press arrives (docs/macos-27.3.md).
+        // be the last word on whether the press arrives (docs/permissions.md).
         if Permission.mayPostEvents {
           trace("virtual press started")
         } else {

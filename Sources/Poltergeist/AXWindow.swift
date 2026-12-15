@@ -14,6 +14,8 @@ struct WindowInfo: Equatable, Sendable {
   var windowID: CGWindowID?
   /// Accessibility coordinates.
   var frame: CGRect
+  /// These three, and the title, are had only by asking the application:
+  /// not known, and false, when `lookup` is `.windowListOnly`.
   var canMove: Bool
   var canResize: Bool
   var isFullScreen: Bool
@@ -93,7 +95,7 @@ struct AXWindow {
   /// - Returns: whether the app was frontmost when we stopped waiting, and
   ///   the first Accessibility call that failed, if one did. On macOS 27.3
   ///   this may be the first call that changes anything, and so the one an
-  ///   *Ask First* grant asks the user about (docs/macos-27.3.md).
+  ///   *Ask First* grant asks the user about (docs/permissions.md).
   func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?) {
     let pid = processID
     let application = AXUIElementCreateApplication(pid)
@@ -193,6 +195,37 @@ struct AXWindow {
     case hitTest = "accessibility hit-test"
     case windowList = "window list fallback"
     case own = "AppKit (Poltergeist's own window)"
+    /// The inspector's readout while it asks no application (`listed(at:)`).
+    case windowListOnly = "window list, its application not asked"
+  }
+
+  /// The window under the point as the window list has it, asking no
+  /// application: the window a gesture would try first. For the
+  /// inspector's readout: on macOS 27.3 every application asked shows in the
+  /// menu bar as controlled by Poltergeist, and under a grant for chosen apps
+  /// one not chosen would be asked at a hover (docs/permissions.md). Nil over
+  /// a window of our own, which the inspector reads through AppKit.
+  static func listed(at point: CGPoint) -> WindowInfo? {
+    let ownProcessID = getpid()
+    let listed = onScreenWindows()
+    let shield = ClickShield.windowIDs.withLock { $0 }
+    guard
+      WindowList.ownWindow(at: point, in: listed, ownProcessID: ownProcessID, ignoring: shield)
+        == nil,
+      let window = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID).first
+    else { return nil }
+    let application = NSRunningApplication(processIdentifier: window.processID)
+    return WindowInfo(
+      processID: window.processID,
+      bundleIdentifier: application?.bundleIdentifier,
+      applicationName: application?.localizedName,
+      title: nil,
+      windowID: window.id,
+      frame: window.bounds,
+      canMove: false,
+      canResize: false,
+      isFullScreen: false,
+      lookup: .windowListOnly)
   }
 
   enum Hit {
@@ -204,9 +237,12 @@ struct AXWindow {
     /// (`processID`, where it is known), or any.
     case notPermitted(processID: pid_t?)
     /// Nothing was asked, because tccd says the permission is missing
-    /// (`Permission.lastKnownGranted`). Whose window it is comes from the
+    /// (`Permission.lastKnownGrant`). Whose window it is comes from the
     /// window list.
     case withoutPermission(processID: pid_t?)
+    /// macOS 27.3, a grant for chosen apps: the window's application is not
+    /// one of them, and was not asked.
+    case notChosen(processID: pid_t)
     /// The application whose window is there did not answer in time.
     case noAnswer(processID: pid_t)
     case none
@@ -234,8 +270,9 @@ struct AXWindow {
       return .own
     }
     // Nothing is asked while tccd says the permission is missing: see
-    // `Permission.lastKnownGranted`. Whose window it is comes from the list.
-    guard Permission.lastKnownGranted.load(ordering: .relaxed) else {
+    // `Permission.lastKnownGrant`. Whose window it is comes from the list.
+    let grant = Permission.lastKnownGrant.load(ordering: .relaxed)
+    guard grant.mayAsk else {
       let candidate = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
         .first
       return .withoutPermission(processID: candidate?.processID)
@@ -244,10 +281,25 @@ struct AXWindow {
     // about: nothing found is then not the whole story.
     var isRefused = false
     var refusedProcessID: pid_t?
+    // Under a grant for chosen apps: the first application passed over
+    // because it is not one of them (`Permission.mayControl`). Passed over
+    // as one that refuses is: only panels are ever looked past
+    // (`WindowList.candidates`), and whether one is a real window or an
+    // overlay that draws nothing there cannot be told without asking.
+    var notChosen: pid_t?
+    func isChosen(_ processID: pid_t) -> Bool {
+      guard grant == .chosenApps,
+        let bundleIdentifier = NSRunningApplication(processIdentifier: processID)?
+          .bundleIdentifier
+      else { return true }
+      return Permission.mayControl(bundleIdentifier)
+    }
     // Read again just before asking: the shield may have come up while the
     // window list was being read. `ClickShield.raise()` publishes the ids
     // before it shows the windows, so this leaves only the hit-test itself.
-    if shield.isEmpty, ClickShield.windowIDs.withLock({ $0.isEmpty }) {
+    // Not under a grant for chosen apps, where the system-wide element
+    // fails every time (`cannotComplete`, measured by TypeWhisper on 27.3).
+    if grant == .all, shield.isEmpty, ClickShield.windowIDs.withLock({ $0.isEmpty }) {
       switch hitElement(at: point) {
       case .success(let element):
         // Belt and braces: whatever the window list said a moment ago, ask
@@ -268,6 +320,10 @@ struct AXWindow {
     var unanswered: pid_t?
     for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
     where candidate.processID != unanswered {
+      guard isChosen(candidate.processID) else {
+        notChosen = notChosen ?? candidate.processID
+        continue
+      }
       switch accessibilityWindow(of: candidate) {
       case .success(let window?):
         return .window(window, .windowList)
@@ -280,6 +336,7 @@ struct AXWindow {
         continue
       }
     }
+    if let notChosen { return .notChosen(processID: notChosen) }
     if isRefused { return .notPermitted(processID: refusedProcessID) }
     return unanswered.map { .noAnswer(processID: $0) } ?? .none
   }
@@ -452,6 +509,7 @@ extension AccessibilityFailure {
     switch self {
     case .notPermitted: .apiDisabled
     case .withoutPermission: nil
+    case .notChosen: nil
     case .noAnswer: .cannotComplete
     case .gone: .invalidUIElement
     case .refused: .illegalArgument

@@ -1,4 +1,5 @@
 import AppKit
+import PoltergeistCore
 
 /// The app's long-lived objects.
 @MainActor
@@ -8,7 +9,8 @@ enum Services {
   static let inspectorState = InspectorState()
   static let activity = GestureActivity()
   static let gestures = GestureController(
-    settings: settings, inspector: inspectorState, activity: activity)
+    settings: settings, inspector: inspectorState, activity: activity,
+    offerToAllow: { offerToAllow($0) })
   static let dockPresence = DockPresence(settings: settings)
 
   static let inspectorWindow = HostedWindow(
@@ -43,6 +45,21 @@ enum Services {
       if isOpen { settingsState.restartPreview() }
       window("settings", isOpen: isOpen)
     })
+
+  /// A gesture was refused on an application Poltergeist may not control
+  /// (macOS 27.3): macOS is asked, which for an app set to Ask First shows
+  /// its own prompt; at the second refusal settings opens at the permission
+  /// too, offering to allow it (`ChosenAppsOffer`).
+  static func offerToAllow(_ step: ChosenAppsOffer.Step) {
+    switch step {
+    case .ask(let bundleIdentifier):
+      Permission.askToControl(bundleIdentifier)
+    case .askAndOffer(let bundleIdentifier):
+      Permission.askToControl(bundleIdentifier)
+      status.refused(bundleIdentifier)
+      settingsWindow.show(tab: SettingsTab.general)
+    }
+  }
 
   /// Opens settings; at the permission while it is missing.
   static func showSettings() {

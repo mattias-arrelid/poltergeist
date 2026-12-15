@@ -31,13 +31,13 @@ public enum PermissionPane: Equatable, Sendable {
   /// Whether asking for the permission (`AXIsProcessTrustedWithOptions` with
   /// its prompt option) shows macOS's dialog. On 27.3 it shows nothing:
   /// tccd logs that Accessibility "does not allow prompting" (measured on
-  /// beta 2, CapSoftware/Cap#4424; see docs/macos-27.3.md).
+  /// beta 2, CapSoftware/Cap#4424; see docs/permissions.md).
   public var showsPrompt: Bool {
     self == .deviceControlAndDataAccess
   }
 
   /// The address that opens the pane. The anchor is undocumented; on 27.3
-  /// beta 2 it was reported to open System & App Protection Override.
+  /// it opens System & App Protection Override (measured on 26C62).
   public var settingsURL: String {
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
   }

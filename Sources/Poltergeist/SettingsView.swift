@@ -148,13 +148,19 @@ struct GeneralSettingsView: View {
     Form {
       Section {
         permissionRow
-        // Its own row, there only while it is needed: for when Poltergeist
-        // is not in the list, and asking macOS does not put it there. Once
-        // it is listed, switched off, the switch is all there is to it.
-        if !status.isGranted, status.isListed != true,
-          let application = Permission.applicationURL
-        {
-          dragIntoSettingsRow(application)
+        // Its own row, there only while the permission is missing.
+        if !status.isGranted {
+          Text(
+            Permission.pane.missingExplanation(
+              for: state.permissionStep(isGranted: false, isListed: status.isListed)))
+        }
+        if status.grant == .chosenApps {
+          Text(PermissionText.chosenAppsExplanation)
+        }
+        // Its own row, there only while a gesture was refused on an app that
+        // is not one of the chosen ones (macOS 27.3).
+        if status.grant == .chosenApps, let app = status.refusedApp {
+          refusedAppRow(app)
         }
       } footer: {
         Text(Permission.pane.explanation)
@@ -213,30 +219,40 @@ struct GeneralSettingsView: View {
         state.perform(step)
       }
     } label: {
-      if status.isGranted {
-        Label("Permission granted", systemImage: "checkmark.circle.fill")
-          .foregroundStyle(.green)
-      } else {
+      switch status.grant {
+      case .all:
+        Label(
+          "You have granted Poltergeist access to control all apps",
+          systemImage: "checkmark.circle.fill"
+        )
+        .foregroundStyle(.green)
+      case .chosenApps:
+        Label(
+          "You have granted Poltergeist access to control select apps only",
+          systemImage: "exclamationmark.triangle.fill"
+        )
+        .foregroundStyle(.orange)
+      case .none:
+        // Red, as in the inspector: nothing works without it. Orange is for
+        // select apps only, where some things do.
         Label("Permission needed", systemImage: "exclamationmark.triangle.fill")
-          .foregroundStyle(.orange)
+          .foregroundStyle(.red)
       }
     }
   }
 
-  /// The app's icon, to be dragged into the list in System Settings. It is
-  /// dragged as the app itself, a file URL, which the list takes as + does.
-  ///
-  /// The icon is the label's own icon, so the system centres the text on it;
-  /// as the content of a labelled row, the label sat at the icon's top.
-  private func dragIntoSettingsRow(_ application: URL) -> some View {
+  /// A gesture was refused on `app`: Poltergeist may control chosen apps
+  /// only, and this is not one of them. The row says where to add it; the
+  /// permission row's button opens the pane. No button of its own: macOS
+  /// has been asked already, at the refusal, and shows nothing for an app not
+  /// chosen (docs/permissions.md).
+  private func refusedAppRow(_ app: RefusedApp) -> some View {
     Label {
-      Text(Permission.pane.dragInstruction)
+      Text(PermissionText.refusedAppExplanation(app.name))
     } icon: {
-      Image(nsImage: NSWorkspace.shared.icon(forFile: application.path))
-        .onDrag { NSItemProvider(object: application as NSURL) }
-        .help(Permission.pane.dragHint)
-        .accessibilityLabel("Poltergeist")
-        .accessibilityHint(Permission.pane.dragHint)
+      if let url = app.url {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+      }
     }
   }
 }

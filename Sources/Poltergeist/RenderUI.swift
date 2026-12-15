@@ -42,10 +42,9 @@ func renderUI(to directory: String?) {
     to: "\(directory)/settings-selected-later.png",
     afterFirstLayout: { laterState.selection = settings.rows.last?.id })
 
-  // Without the permission: the row to drag the app into System Settings
-  // appears (only from the built app; a bare binary has no app to drag),
-  // and the Gestures tab says where to go.
-  let missing = SystemStatus(isGranted: false, isListed: false)
+  // Without the permission: the row that says how to give it appears, and
+  // the Gestures tab says where to go.
+  let missing = SystemStatus(grant: .none, isListed: false)
   render(
     VStack(spacing: 0) {
       GeneralSettingsView(
@@ -55,6 +54,16 @@ func renderUI(to directory: String?) {
         settings: settings, state: SettingsViewState(), status: missing)
     },
     to: "\(directory)/settings-permission-needed.png")
+
+  // macOS 27.3, allowed for chosen apps, after a gesture on one that is not:
+  // the row offering to allow it.
+  let chosen = SystemStatus(
+    grant: .chosenApps, isListed: true,
+    refusedApp: RefusedApp(bundleIdentifier: "com.apple.TextEdit"))
+  render(
+    GeneralSettingsView(
+      settings: settings, state: SettingsViewState(), status: chosen, showInspector: {}),
+    to: "\(directory)/settings-chosen-apps.png")
 
   // The menu bar icon, enlarged: without and with errors, each also as the
   // menu bar dims it while gestures are off (approximated here).

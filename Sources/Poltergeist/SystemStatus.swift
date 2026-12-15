@@ -1,7 +1,25 @@
 import AppKit
 import Observation
+import PoltergeistCore
 import ServiceManagement
 import Synchronization
+
+/// An application Poltergeist may not control under a grant for chosen apps
+/// (macOS 27.3), which a gesture was just refused on.
+struct RefusedApp: Equatable {
+  let bundleIdentifier: String
+  let name: String
+  let url: URL?
+
+  init(bundleIdentifier: String) {
+    self.bundleIdentifier = bundleIdentifier
+    url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+    name =
+      NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first?
+      .localizedName ?? url?.deletingPathExtension().lastPathComponent
+      ?? bundleIdentifier
+  }
+}
 
 /// Facts about the system that the windows show: the permission (and
 /// whether it covers posting events), the macOS window dragging setting, and
@@ -13,12 +31,18 @@ import Synchronization
 @MainActor
 @Observable
 final class SystemStatus {
-  private(set) var isGranted = Permission.isGranted
+  /// How far the permission goes.
+  private(set) var grant = Permission.grant
+  /// Whether gestures may act on other apps' windows at all: every app's,
+  /// or (macOS 27.3) those of the apps chosen in System Settings.
+  var isGranted: Bool { grant.mayAsk }
+  /// The application a gesture was last refused on for not being one of the
+  /// chosen apps, until Poltergeist may control it.
+  private(set) var refusedApp: RefusedApp?
   /// Whether Poltergeist is in the list in System Settings, switched on or
   /// off; `nil` if that cannot be told. Decides what the button does.
   private(set) var isListed = Permission.isListed
   private(set) var mayPostEvents = Permission.mayPostEvents
-  private(set) var mayListenToInput = Permission.mayListenToInput
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -36,9 +60,17 @@ final class SystemStatus {
 
   /// For `--render-ui`: the permission and the list as given, whatever tccd
   /// says, so the rows shown only without them can be looked at.
-  init(isGranted: Bool, isListed: Bool?) {
-    self.isGranted = isGranted
+  init(grant: PermissionGrant, isListed: Bool?, refusedApp: RefusedApp? = nil) {
+    self.grant = grant
     self.isListed = isListed
+    self.refusedApp = refusedApp
+  }
+
+  /// A gesture was refused on the application with `bundleIdentifier`: it
+  /// is not one of the chosen apps.
+  func refused(_ bundleIdentifier: String) {
+    let app = RefusedApp(bundleIdentifier: bundleIdentifier)
+    if app != refusedApp { refusedApp = app }
   }
 
   /// Call when the first of the app's windows opens and when the last one
@@ -67,16 +99,19 @@ final class SystemStatus {
   }
 
   private func refreshPermission() {
-    let granted = Permission.isGranted
-    Permission.lastKnownGranted.store(granted, ordering: .relaxed)
-    if granted != isGranted { isGranted = granted }
+    let grant = Permission.grant
+    Permission.lastKnownGrant.store(grant, ordering: .relaxed)
+    if grant != self.grant { self.grant = grant }
     // Asking adds Poltergeist to the list, and tccd announces that too.
     let listed = Permission.isListed
     if listed != isListed { isListed = listed }
+    if let app = refusedApp,
+      grant == .all || (grant == .chosenApps && Permission.mayControl(app.bundleIdentifier))
+    {
+      refusedApp = nil
+    }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
-    let listen = Permission.mayListenToInput
-    if listen != mayListenToInput { mayListenToInput = listen }
   }
 
   func setSystemDrag(_ enabled: Bool) {

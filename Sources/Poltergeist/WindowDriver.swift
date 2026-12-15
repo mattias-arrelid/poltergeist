@@ -36,6 +36,10 @@ final class WindowDriver: Sendable {
     /// A gesture that began found nothing it could act on: the `run` it was
     /// begun with (`GestureEngine.run`).
     case noWindow(WindowGesture, run: Int)
+    /// macOS 27.3, a grant for chosen apps: a gesture found a window of an
+    /// application Poltergeist may not control, by its bundle identifier.
+    /// Comes before the gesture's `.noWindow`.
+    case notChosen(bundleIdentifier: String)
   }
 
   // AXUIElement is not Sendable; sessions never leave `queue`.
@@ -204,8 +208,13 @@ final class WindowDriver: Sendable {
   /// its lookup could run after the gesture was over). After an application
   /// did not answer one, probes rest for `probeRestAfterNoAnswer`, so that a
   /// hung application is not asked ten times a second.
-  func probe(at pointer: CGPoint) {
+  ///
+  /// - Parameter asking: whether the application is asked about its window
+  ///   (the inspector's **Ask its app**); otherwise only the window list is
+  ///   read (`AXWindow.listed(at:)`).
+  func probe(at pointer: CGPoint, asking: Bool) {
     probeQueue.async {
+      guard asking else { return self.observer(.probed(AXWindow.listed(at: pointer))) }
       if let until = self.probesRestUntil.withLock({ $0 }), until > .now() {
         return self.observer(.probed(nil))
       }
@@ -218,7 +227,7 @@ final class WindowDriver: Sendable {
       case .noAnswer:
         noAnswer = true
         self.observer(.probed(nil))
-      case .own, .notPermitted, .withoutPermission, .none:
+      case .own, .notPermitted, .withoutPermission, .notChosen, .none:
         self.observer(.probed(nil))
       }
       if noAnswer {
@@ -263,8 +272,8 @@ final class WindowDriver: Sendable {
       // change it announced: had that announcement been missed, a grant
       // would leave every gesture refused, and a revoke would have
       // applications asked while Poltergeist may not ask them, which they
-      // then hold against it (`Permission.lastKnownGranted`).
-      Permission.lastKnownGranted.store(Permission.isGranted, ordering: .relaxed)
+      // then hold against it (`Permission.lastKnownGrant`).
+      Permission.lastKnownGrant.store(Permission.grant, ordering: .relaxed)
       // Beyond that, no asking whether we may (`AXIsProcessTrusted`): from
       // macOS 27.3 the permission can cover some applications and not
       // others, and only the answer to the call itself tells which.
@@ -287,6 +296,16 @@ final class WindowDriver: Sendable {
         log(
           "\(name): ignored, \(Self.whose(processID)) under the pointer was not asked",
           because: .withoutPermission)
+        return nil
+      case .notChosen(let processID):
+        log(
+          "\(name): ignored, \(Self.whose(processID)) under the pointer was not asked",
+          because: .notChosen)
+        if let bundleIdentifier = NSRunningApplication(processIdentifier: processID)?
+          .bundleIdentifier
+        {
+          observer(.notChosen(bundleIdentifier: bundleIdentifier))
+        }
         return nil
       case .noAnswer(let processID):
         // Not "no window": there is one, and nothing could move it while its
@@ -540,7 +559,10 @@ final class WindowDriver: Sendable {
   /// warning; anything else (a window that is gone), a plain line.
   private func log(_ line: String, because failure: AccessibilityFailure) {
     let line = "\(line) because \(failure.logReason)"
-    if failure.wantsThePermission {
+    if failure == .notChosen {
+      traceError(
+        "\(line). Allow Poltergeist to control it in System Settings → \(Permission.pane.path).")
+    } else if failure.wantsThePermission {
       traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
     } else if failure == .noAnswer {
       traceWarning(line)
