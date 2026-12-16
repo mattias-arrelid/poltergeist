@@ -38,9 +38,8 @@ struct AXWindow {
 
   /// Sets `messagingTimeout` for every Accessibility call this process
   /// makes: set on the system-wide element, it is the global timeout
-  /// (`AXUIElement.h`). Call once, at launch. Set on single elements instead,
-  /// it missed those made before the first hit-test, which never runs while
-  /// the click shield is up.
+  /// (`AXUIElement.h`). Call once, at launch. Set on a single element
+  /// instead, it does not carry to the elements that one answers with.
   static func limitMessaging() {
     AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
   }
@@ -49,11 +48,6 @@ struct AXWindow {
   /// often it looks in the meantime.
   private static let activationWait: TimeInterval = 0.25
   private static let activationPoll: TimeInterval = 0.01
-
-  /// How far, in points, a window's position may be from the window list's
-  /// and still be the same window, when there is no window id to match by.
-  /// The two round differently.
-  private static let samePlaceTolerance: CGFloat = 1
 
   // MARK: Attributes
 
@@ -197,28 +191,19 @@ struct AXWindow {
 
   /// How the window under the pointer was found.
   enum Lookup: String, Sendable {
-    case hitTest = "accessibility hit-test"
-    case windowList = "window list fallback"
+    case windowID = "window server, matched by id"
+    case hitTest = "window server, then a hit-test in its application"
     case own = "AppKit (Poltergeist's own window)"
-    /// The inspector's readout while it asks no application (`listed(at:)`).
-    case windowListOnly = "window list, its application not asked"
+    /// The inspector's readout while it asks no application (`listed(_:)`).
+    case windowServerOnly = "window server, its application not asked"
   }
 
-  /// The window under the point as the window list has it, asking no
-  /// application: the window a gesture would try first. For the
-  /// inspector's readout: on macOS 27.3 every application asked shows in the
-  /// menu bar as controlled by Poltergeist, and under a grant for chosen apps
-  /// one not chosen would be asked at a hover (docs/permissions.md). Nil over
-  /// a window of our own, which the inspector reads through AppKit.
-  static func listed(at point: CGPoint) -> WindowInfo? {
-    let ownProcessID = getpid()
-    let listed = onScreenWindows()
-    let shield = ClickShield.windowIDs.withLock { $0 }
-    guard
-      WindowList.ownWindow(at: point, in: listed, ownProcessID: ownProcessID, ignoring: shield)
-        == nil,
-      let window = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID).first
-    else { return nil }
+  /// A window as the window server has it, its application not asked: for the
+  /// inspector's readout, of the window a gesture would try first. macOS
+  /// shows every application asked in the menu bar as controlled by
+  /// Poltergeist, and under a grant for chosen apps one not chosen would be
+  /// asked at a hover (docs/permissions.md).
+  static func listed(_ window: ListedWindow) -> WindowInfo {
     let application = NSRunningApplication(processIdentifier: window.processID)
     return WindowInfo(
       processID: window.processID,
@@ -230,111 +215,54 @@ struct AXWindow {
       canMove: false,
       canResize: false,
       isFullScreen: false,
-      lookup: .windowListOnly)
+      lookup: .windowServerOnly)
   }
 
   enum Hit {
     case window(AXWindow, Lookup)
     /// Something of Poltergeist's own, which must not be asked about here:
-    /// see `WindowList.ownWindow`. Its real windows are handled by `OwnWindow`.
+    /// see `WindowsUnderPointer.own`. Its real windows are `OwnWindow`'s.
     case own
-    /// macOS refused to say: Poltergeist may not control this application
-    /// (`processID`, where it is known), or any.
-    case notPermitted(processID: pid_t?)
-    /// Nothing was asked, because tccd says the permission is missing
-    /// (`Permission.lastKnownGrant`). Whose window it is comes from the
-    /// window list.
-    case withoutPermission(processID: pid_t?)
-    /// Under a grant for chosen apps: the window's application is not
-    /// one of them, and was not asked.
-    case notChosen(processID: pid_t)
-    /// The application whose window is there did not answer in time.
-    case noAnswer(processID: pid_t)
+    /// There is a window, but its application could not be asked, or did not
+    /// answer, and why.
+    case refused(AccessibilityFailure, processID: pid_t?)
     case none
   }
 
-  /// The window under `point`.
+  /// The window at `point` to act on, of those the window server found there.
   ///
-  /// Called on a background queue, so it must never ask the Accessibility API
-  /// about our own process: that is answered in place, on the calling thread,
-  /// by AppKit/SwiftUI code that traps off the main thread. (This crashed the
-  /// app whenever the inspector was open and the pointer crossed a Poltergeist
-  /// window.)
-  ///
-  /// While the click shield is up, the first thing under any point is the
-  /// shield — one of our own windows. The lookup then sees through it, and
-  /// skips the Accessibility hit-test (which would be answered by the shield,
-  /// in this process, on this background thread) in favour of the window list.
-  static func find(at point: CGPoint) -> Hit {
-    let ownProcessID = getpid()
-    let shield = ClickShield.windowIDs.withLock { $0 }
-    let listed = onScreenWindows()
-    if WindowList.ownWindow(at: point, in: listed, ownProcessID: ownProcessID, ignoring: shield)
-      != nil
-    {
-      return .own
+  /// Which process each belongs to is known before anything is asked, so
+  /// our own is never asked about from this (background) queue, and every
+  /// application is asked only through `Permission.application(_:)`. The
+  /// same way under every kind of grant, and with the click shield up or not.
+  static func find(_ under: WindowsUnderPointer, at point: CGPoint) -> Hit {
+    if under.own != nil { return .own }
+    // Said also where there is no window: nothing works without it.
+    if Permission.lastKnownGrant.load(ordering: .relaxed) == .none {
+      return .refused(.withoutPermission, processID: under.others.first?.processID)
     }
-    // Nothing is asked while tccd says the permission is missing: see
-    // `Permission.lastKnownGrant`. Whose window it is comes from the list.
-    let grant = Permission.lastKnownGrant.load(ordering: .relaxed)
-    guard grant.mayAsk else {
-      let candidate = WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
-        .first
-      return .withoutPermission(processID: candidate?.processID)
-    }
-    // Whether macOS refused a question on the way, and whose window it was
-    // about: nothing found is then not the whole story.
-    var isRefused = false
-    var refusedProcessID: pid_t?
-    // Under a grant for chosen apps: the first application passed over
-    // because it is not one of them (`Permission.application`). Passed over
-    // as one that refuses is: only panels are ever looked past
-    // (`WindowList.candidates`), and whether one is a real window or an
-    // overlay that draws nothing there cannot be told without asking.
-    var notChosen: pid_t?
-    // Read again just before asking: the shield may have come up while the
-    // window list was being read. `ClickShield.raise()` publishes the ids
-    // before it shows the windows, so this leaves only the hit-test itself.
-    // Not under a grant for chosen apps, where the system-wide element
-    // fails every time (`cannotComplete`, measured by TypeWhisper on 27.3).
-    if grant == .all, shield.isEmpty, ClickShield.windowIDs.withLock({ $0.isEmpty }) {
-      switch hitElement(at: point) {
-      case .success(let element):
-        // Belt and braces: whatever the window list said a moment ago, ask
-        // nothing of an element of our own. Whose it is can be told without
-        // asking it; one of our windows may have come up since the list was read.
-        var processID: pid_t = 0
-        AXUIElementGetPid(element, &processID)
-        if processID == ownProcessID { return .none }
-        if let window = window(containing: element) { return .window(window, .hitTest) }
-      case .failure(.notPermitted):
-        isRefused = true
-      case .failure:
-        break
-      }
-    }
+    // The first window that could not be asked about: nothing found behind it
+    // is then not the whole story. Only panels are looked past
+    // (`WindowsUnderPointer`), and whether one is a window cannot be told
+    // without asking.
+    var refused: Hit?
     // An application that did not answer is not asked again about its other
     // windows here: each question would wait out the timeout once more.
     var unanswered: pid_t?
-    for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
-    where candidate.processID != unanswered {
-      switch accessibilityWindow(of: candidate) {
-      case .success(let window?):
-        return .window(window, .windowList)
-      case .failure(.notChosen):
-        notChosen = notChosen ?? candidate.processID
-      case .failure(.notPermitted):
-        isRefused = true
-        refusedProcessID = refusedProcessID ?? candidate.processID
-      case .failure(.noAnswer):
-        unanswered = unanswered ?? candidate.processID
-      case .success(nil), .failure:
+    for candidate in under.others where candidate.processID != unanswered {
+      switch accessibilityWindow(of: candidate, at: point) {
+      case .success(let (window, lookup)?):
+        return .window(window, lookup)
+      case .success(nil):
         continue
+      case .failure(let failure):
+        if failure == .noAnswer { unanswered = candidate.processID }
+        if failure == .noAnswer || failure.wantsThePermission {
+          refused = refused ?? .refused(failure, processID: candidate.processID)
+        }
       }
     }
-    if let notChosen { return .notChosen(processID: notChosen) }
-    if isRefused { return .notPermitted(processID: refusedProcessID) }
-    return unanswered.map { .noAnswer(processID: $0) } ?? .none
+    return refused ?? .none
   }
 
   // MARK: Lookup
@@ -343,19 +271,44 @@ struct AXWindow {
     self.element = element
   }
 
-  /// Asks the Accessibility hit-test for the element under the point.
-  private static func hitElement(at point: CGPoint) -> Result<AXUIElement, AccessibilityFailure> {
-    let systemWide = AXUIElementCreateSystemWide()
-    var hit: AXUIElement?
-    let error = AXUIElementCopyElementAtPosition(
-      systemWide, Float(point.x), Float(point.y), &hit)
-    if let failure = AccessibilityFailure(error) { return .failure(failure) }
-    guard let hit else { return .failure(.noValue) }
-    return .success(hit)
+  /// The Accessibility window of a window the window server found: the one
+  /// its application reports with the same id. (Not "with the same frame":
+  /// while a window is moving, the window server and the application disagree
+  /// about where it is for a moment.)
+  ///
+  /// A sheet is a window of its own to the window server, but not among the
+  /// application's windows. There the application is asked what is at the
+  /// point, and the window that belongs to is the one to act on. Only for a
+  /// normal window: asked about a panel it does not report, an application
+  /// could answer with a window of its own further back.
+  ///
+  /// Nil when the application does not report it as a window, as for an
+  /// overlay on a higher layer.
+  private static func accessibilityWindow(
+    of target: ListedWindow, at point: CGPoint
+  ) -> Result<(AXWindow, Lookup)?, AccessibilityFailure> {
+    Permission.application(target.processID).flatMap { application in
+      switch copy(application, kAXWindowsAttribute) {
+      case .success(let value):
+        let windows = (value as? [AXUIElement] ?? []).map(AXWindow.init(element:))
+        if let match = windows.first(where: { $0.windowID == target.id }) {
+          return .success((match, .windowID))
+        }
+      case .failure(let failure) where failure == .noAnswer || failure.wantsThePermission:
+        return .failure(failure)
+      case .failure:
+        break
+      }
+      guard target.layer == 0 else { return .success(nil) }
+      var hit: AXUIElement?
+      let error = AXUIElementCopyElementAtPosition(
+        application, Float(point.x), Float(point.y), &hit)
+      if let failure = AccessibilityFailure(error) { return .failure(failure) }
+      return .success(hit.flatMap(window(containing:)).map { ($0, .hitTest) })
+    }
   }
 
-  /// Walks up from an element to its window. Asks the element's application,
-  /// so never for an element of our own.
+  /// Walks up from an element to its window.
   private static func window(containing hit: AXUIElement) -> AXWindow? {
     if attribute(hit, kAXRoleAttribute) as? String == kAXWindowRole {
       return AXWindow(element: hit)
@@ -364,61 +317,6 @@ struct AXWindow {
       CFGetTypeID(window) == AXUIElementGetTypeID()
     else { return nil }
     return AXWindow(element: unsafeDowncast(window, to: AXUIElement.self))
-  }
-
-  /// For applications whose hit-test fails, and while the click shield is up:
-  /// the window is taken from the window list (`WindowList.candidates`), and
-  /// this finds the Accessibility window of that process with the same id.
-  /// (Not "with the same frame": while a window is moving, the window list
-  /// and the application disagree about where it is for a moment, and a
-  /// lookup right after a move then found nothing.)
-  ///
-  /// Nil when the application does not report it as a window, as for an
-  /// overlay on a higher layer.
-  private static func accessibilityWindow(
-    of target: ListedWindow
-  ) -> Result<AXWindow?, AccessibilityFailure> {
-    let application: AXUIElement
-    switch Permission.application(target.processID) {
-    case .success(let element): application = element
-    case .failure(let refusal): return .failure(refusal)
-    }
-    let windows: [AXUIElement]
-    switch copy(application, kAXWindowsAttribute) {
-    case .success(let value): windows = value as? [AXUIElement] ?? []
-    case .failure(let failure): return .failure(failure)
-    }
-    let candidates = windows.map(AXWindow.init(element:))
-    if let match = candidates.first(where: { $0.windowID == target.id }) { return .success(match) }
-    // Only if the id cannot be had, and only for a normal window: the window
-    // at the same place.
-    guard target.layer == 0 else { return .success(nil) }
-    return .success(
-      candidates.first { window in
-        guard window.windowID == nil, let frame = window.frame else { return false }
-        return abs(frame.minX - target.bounds.minX) <= Self.samePlaceTolerance
-          && abs(frame.minY - target.bounds.minY) <= Self.samePlaceTolerance
-      })
-  }
-
-  /// On-screen windows on every layer, front to back. Bounds are in
-  /// Accessibility coordinates. Needs no Screen Recording permission, since
-  /// we never read window names or contents.
-  static func onScreenWindows() -> [ListedWindow] {
-    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-    guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-      return []
-    }
-    return list.compactMap { entry in
-      guard
-        let layer = entry[kCGWindowLayer as String] as? Int,
-        let id = entry[kCGWindowNumber as String] as? CGWindowID,
-        let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
-        let boundsDictionary = entry[kCGWindowBounds as String] as? NSDictionary,
-        let bounds = CGRect(dictionaryRepresentation: boundsDictionary)
-      else { return nil }
-      return ListedWindow(id: id, processID: pid, layer: layer, bounds: bounds)
-    }
   }
 
   // MARK: Helpers

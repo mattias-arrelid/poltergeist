@@ -232,7 +232,7 @@ extension WindowInfo {
 
   /// What a gesture can do with the window: the *Can* row.
   var capabilities: String {
-    if lookup == .windowListOnly { return "— its application not asked" }
+    if lookup == .windowServerOnly { return "— its application not asked" }
     if isFullScreen { return "nothing — full screen" }
     let abilities = [canMove ? "move" : nil, canResize ? "resize" : nil].compactMap { $0 }
     return abilities.isEmpty ? "nothing — fixed window" : abilities.joined(separator: ", ")

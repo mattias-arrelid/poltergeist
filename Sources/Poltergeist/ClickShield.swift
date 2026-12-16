@@ -1,6 +1,5 @@
 import AppKit
 import PoltergeistCore
-import Synchronization
 
 /// An invisible window over every screen that catches pointer presses.
 ///
@@ -12,10 +11,9 @@ import Synchronization
 /// it. Nothing is intercepted or rewritten; the click simply lands on us.
 @MainActor
 final class ClickShield {
-  /// The shield's window ids, readable from any thread. The window lookup
-  /// must see through the shield, and must not ask the Accessibility API
-  /// about a point the shield covers (see `AXWindow.find`).
-  nonisolated static let windowIDs = Mutex<Set<CGWindowID>>([])
+  /// The shield's window ids, while it is up: the window lookup sees through
+  /// them (`WindowServer.underPointer`).
+  private(set) static var windowIDs: Set<CGWindowID> = []
 
   private var windows: [NSWindow] = []
   private(set) var isUp = false
@@ -46,10 +44,8 @@ final class ClickShield {
     guard !isUp || isRebuilt else { return }
     let wasUp = isUp
     isUp = true
-    // The ids first: the window lookup runs on another thread, and must never
-    // find a shield window it does not know to be ours. (Made with `defer:
-    // false`, the windows have their numbers before they are shown.)
-    Self.windowIDs.withLock { $0 = Set(windows.map { CGWindowID($0.windowNumber) }) }
+    // (Made with `defer: false`, the windows have their numbers already.)
+    Self.windowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
     for window in windows { window.orderFrontRegardless() }
     trace(wasUp ? "click shield rebuilt for a new screen layout" : "click shield up")
   }
@@ -58,44 +54,29 @@ final class ClickShield {
     guard isUp else { return }
     isUp = false
     for window in windows { window.orderOut(nil) }
-    Self.windowIDs.withLock { $0 = [] }
+    Self.windowIDs = []
     trace("click shield down")
   }
 
   /// Whether a press at `point` (Accessibility coordinates) would land on the
-  /// shield. Checked against the system's own window list, not assumed.
-  ///
-  /// VoiceOver covers every screen with its cursor overlay, above the
-  /// shield; presses pass through it, so it is looked past (see
-  /// `WindowList.isFrontmost`). Without that no virtual press was ever posted
-  /// while VoiceOver ran.
+  /// shield: asked of the window server, not assumed. It looks past what
+  /// presses pass through, as VoiceOver's cursor overlay, which covers every
+  /// screen above the shield.
   func isFrontmost(at point: CGPoint) -> Bool {
     guard isUp else { return false }
-    let ids = Self.windowIDs.withLock { $0 }
-    let windows = AXWindow.onScreenWindows()
-    // Asked while a virtual press waits, on every tick: which
-    // processes are VoiceOver's is looked up only when the shield is not
-    // first anyway.
-    if WindowList.isFrontmost(ids, at: point, in: windows) { return true }
-    let voiceOver = NSRunningApplication.runningApplications(
-      withBundleIdentifier: Self.voiceOverBundleIdentifier
-    ).map(\.processIdentifier)
-    guard !voiceOver.isEmpty else { return false }
-    return WindowList.isFrontmost(ids, at: point, in: windows, seeThrough: Set(voiceOver))
+    return WindowServer.windows(at: point).first { _ in true }
+      .map { Self.windowIDs.contains($0.id) } ?? false
   }
 
   /// For the log, when a virtual press has waited: whose window is above
   /// the shield at `point`, or nil if the shield is not there at all yet.
   func applicationInFront(at point: CGPoint) -> String? {
-    let ids = Self.windowIDs.withLock { $0 }
-    let here = AXWindow.onScreenWindows().filter { $0.bounds.contains(point) }
-    guard here.contains(where: { ids.contains($0.id) }),
-      let first = here.first, !ids.contains(first.id)
+    let here = Array(WindowServer.windows(at: point))
+    guard here.contains(where: { Self.windowIDs.contains($0.id) }), let first = here.first,
+      !Self.windowIDs.contains(first.id)
     else { return nil }
     return WindowDriver.applicationLabel(first.processID)
   }
-
-  private static let voiceOverBundleIdentifier = "com.apple.VoiceOver"
 
   private static func makeWindow(frame: CGRect) -> NSWindow {
     let window = ShieldWindow(

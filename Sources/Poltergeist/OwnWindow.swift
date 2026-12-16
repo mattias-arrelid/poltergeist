@@ -27,7 +27,7 @@ extension AXWindow: TargetWindow {}
 /// Other applications' windows are driven through the Accessibility API, from
 /// a background queue. Our own cannot be: an Accessibility call about this
 /// process is answered in place, on the calling thread, by AppKit code that
-/// must run on the main thread (see `AXWindow.find`). So our own windows are
+/// must run on the main thread (see `WindowsUnderPointer.own`). So our own windows are
 /// driven through AppKit instead. Found on the main thread, where the gesture
 /// begins; moved by handing each new frame back to the main thread.
 final class OwnWindow: TargetWindow, Sendable {
@@ -38,16 +38,11 @@ final class OwnWindow: TargetWindow, Sendable {
   /// windows do what they are told, so this is also where the window is.
   private let current: Mutex<CGRect>
 
-  /// The Poltergeist window that is frontmost at `point`, if what is there
-  /// is one of ours and a real window (not the menu bar item or the click
-  /// shield).
+  /// The window of ours the window server found, if it is a real window (not
+  /// the menu bar item).
   @MainActor
-  static func under(_ point: CGPoint) -> OwnWindow? {
-    let shield = ClickShield.windowIDs.withLock { $0 }
-    let listed = AXWindow.onScreenWindows()
-    guard
-      let own = WindowList.ownWindow(
-        at: point, in: listed, ownProcessID: getpid(), ignoring: shield),
+  static func of(_ under: WindowsUnderPointer) -> OwnWindow? {
+    guard let own = under.own,
       let window = NSApp.window(withWindowNumber: Int(own.id)),
       window.styleMask.contains(.titled)
     else { return nil }
@@ -149,9 +144,12 @@ enum ScreenSpace {
     CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
   }
 
+  static func flipped(_ point: CGPoint) -> CGPoint {
+    ResizeGeometry.accessibilityPoint(fromAppKit: point, primaryScreenHeight: primaryHeight)
+  }
+
   /// The pointer position in Accessibility coordinates.
   static var pointer: CGPoint {
-    ResizeGeometry.accessibilityPoint(
-      fromAppKit: NSEvent.mouseLocation, primaryScreenHeight: primaryHeight)
+    flipped(NSEvent.mouseLocation)
   }
 }
