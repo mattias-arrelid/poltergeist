@@ -20,7 +20,12 @@ final class GestureController {
   private let driver: WindowDriver
   private let shield = ClickShield()
   private var engine = GestureEngine()
+  /// For keys and presses: always there, while watching.
   private var monitors: [Any] = []
+  /// For the pointer's movement: there only while it can matter
+  /// (`GestureEngine.needsPointer`), or the inspector shows it. A global
+  /// monitor has every movement delivered to this process a second time.
+  private var pointerMonitors: [Any] = []
 
   /// The keys as of the last event that told us. The shield's timer has no
   /// event of its own to read them from.
@@ -99,27 +104,34 @@ final class GestureController {
 
   func start() {
     guard monitors.isEmpty else { return }
-    let mask: NSEvent.EventTypeMask = [
-      .mouseMoved, .flagsChanged, .leftMouseDown, .leftMouseUp, .leftMouseDragged,
-    ]
-    // Global monitors see events going to other applications; the local
-    // monitor covers our own windows, the click shield among them.
-    if let global = NSEvent.addGlobalMonitorForEvents(
-      matching: mask,
-      handler: { [weak self] event in
-        MainActor.assumeIsolated { self?.handle(event) }
-      })
-    {
-      monitors.append(global)
+    monitors = makeMonitors([.flagsChanged, .leftMouseDown, .leftMouseUp])
+    // Keys already held: no event will tell of them.
+    lastHeld = ModifierSet(CGEventSource.flagsState(.combinedSessionState))
+    feed(.keysChanged, held: lastHeld)
+  }
+
+  /// Global monitors see events going to other applications; the local
+  /// monitor covers our own windows, the click shield among them.
+  private func makeMonitors(_ mask: NSEvent.EventTypeMask) -> [Any] {
+    let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+      MainActor.assumeIsolated { self?.handle(event) }
     }
-    if let local = NSEvent.addLocalMonitorForEvents(
-      matching: mask,
-      handler: { [weak self] event in
-        MainActor.assumeIsolated { self?.handle(event) }
-        return event
-      })
-    {
-      monitors.append(local)
+    let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+      MainActor.assumeIsolated { self?.handle(event) }
+      return event
+    }
+    return [global, local].compactMap(\.self)
+  }
+
+  /// Listens for the pointer's movement, or stops, as needed now.
+  private func updatePointerMonitors() {
+    let isWanted = !monitors.isEmpty && (engine.needsPointer || inspector.isVisible)
+    guard isWanted == pointerMonitors.isEmpty else { return }
+    if isWanted {
+      pointerMonitors = makeMonitors([.mouseMoved, .leftMouseDragged])
+    } else {
+      for monitor in pointerMonitors { NSEvent.removeMonitor(monitor) }
+      pointerMonitors = []
     }
   }
 
@@ -151,11 +163,13 @@ final class GestureController {
     monitors = []
     lastHeld = []
     perform(engine.stop(), at: ScreenSpace.pointer, waitingForEnd: waitingForEnd)
+    updatePointerMonitors()
   }
 
   /// Called when the inspector window opens or closes.
   func setInspecting(_ inspecting: Bool) {
     driver.isInspecting.store(inspecting, ordering: .relaxed)
+    updatePointerMonitors()
   }
 
   // MARK: - Observing
@@ -223,6 +237,7 @@ final class GestureController {
       enabled: settings.enabled)
     log(held: held, systemPress: systemPress, effects: effects)
     perform(effects, at: pointer, waitingForEnd: false)
+    updatePointerMonitors()
     offerIfQuiet()
 
     // Not while one of our own menus is open: its tracking loop shares the

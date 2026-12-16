@@ -65,6 +65,14 @@ public struct GestureEngine: Sendable {
   /// or, failing that, the one a press would start.
   public private(set) var selected: WindowGesture?
 
+  /// Whether the pointer's movement can matter before the next key or press:
+  /// a gesture runs or is ready to begin, or a press of ours is under way.
+  /// Otherwise whoever feeds the engine need not listen for it: gestures
+  /// begin on movement, but only with their keys already held.
+  public var needsPointer: Bool {
+    selected != nil || active != nil || isShieldUp || press.virtual != .none
+  }
+
   public init() {}
 
   /// - Parameters:
