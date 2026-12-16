@@ -192,6 +192,7 @@ struct AXWindow {
   /// How the window under the pointer was found.
   enum Lookup: String, Sendable {
     case windowID = "window server, matched by id"
+    case sheet = "window server, the window its sheet belongs to"
     case hitTest = "window server, then a hit-test in its application"
     case own = "AppKit (Poltergeist's own window)"
     /// The inspector's readout while it asks no application (`listed(_:)`).
@@ -276,11 +277,18 @@ struct AXWindow {
   /// while a window is moving, the window server and the application disagree
   /// about where it is for a moment.)
   ///
-  /// A sheet is a window of its own to the window server, but not among the
-  /// application's windows. There the application is asked what is at the
-  /// point, and the window that belongs to is the one to act on. Only for a
-  /// normal window: asked about a panel it does not report, an application
-  /// could answer with a window of its own further back.
+  /// A sheet (a Save dialog, say) is a window of its own to the window
+  /// server, but a child of the window it belongs to, not one of the
+  /// application's windows. That window is the one to act on: a sheet says it
+  /// can be moved, answers that it was, and stays where it is, while its
+  /// window takes it along (measured on 27.3, TextEdit).
+  ///
+  /// Last, the application is asked what is at the point. Only for a normal
+  /// window: asked about a panel it does not report, an application could
+  /// answer with a window of its own further back. A refusal here is not
+  /// about the application, which has just answered: what is inside a Save
+  /// dialog is drawn by a helper process, which a grant for chosen apps does
+  /// not cover.
   ///
   /// Nil when the application does not report it as a window, as for an
   /// overlay on a higher layer.
@@ -294,6 +302,9 @@ struct AXWindow {
         if let match = windows.first(where: { $0.windowID == target.id }) {
           return .success((match, .windowID))
         }
+        if let parent = windows.first(where: { hasSheet(target.id, in: $0.element) }) {
+          return .success((parent, .sheet))
+        }
       case .failure(let failure) where failure == .noAnswer || failure.wantsThePermission:
         return .failure(failure)
       case .failure:
@@ -303,8 +314,18 @@ struct AXWindow {
       var hit: AXUIElement?
       let error = AXUIElementCopyElementAtPosition(
         application, Float(point.x), Float(point.y), &hit)
-      if let failure = AccessibilityFailure(error) { return .failure(failure) }
+      if AccessibilityFailure(error) == .noAnswer { return .failure(.noAnswer) }
       return .success(hit.flatMap(window(containing:)).map { ($0, .hitTest) })
+    }
+  }
+
+  /// Whether the sheet with that window id hangs from `element`, or from one
+  /// of its sheets: "Replace the file?" is a sheet on the Save dialog's.
+  private static func hasSheet(_ id: CGWindowID, in element: AXUIElement) -> Bool {
+    let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    return children.contains { child in
+      attribute(child, kAXRoleAttribute) as? String == kAXSheetRole
+        && (AXWindow(element: child).windowID == id || hasSheet(id, in: child))
     }
   }
 
