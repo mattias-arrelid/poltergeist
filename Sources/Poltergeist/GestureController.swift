@@ -230,7 +230,7 @@ final class GestureController {
     if inspector.isVisible, RunLoop.current.currentMode != .eventTracking {
       inspector.observe(
         held: held, pointer: pointer, press: pressDescription(), candidate: engine.selected,
-        active: engine.active, probe: { [driver] in driver.probe(at: $0, asking: $1) })
+        active: engine.active, probe: { [driver] in driver.probe($0, at: pointer, asking: $1) })
     }
   }
 
@@ -280,8 +280,9 @@ final class GestureController {
       case .begin(let gesture, let onSameWindow):
         // Our own windows are found here, on the main thread, and driven —
         // or, in a macOS built-in move, merely watched — through AppKit.
+        let under = WindowServer.underPointer(at: pointer)
         driver.begin(
-          gesture, run: engine.run, at: pointer, own: OwnWindow.under(pointer),
+          gesture, run: engine.run, at: pointer, under: under, own: OwnWindow.of(under),
           onSameWindow: onSameWindow)
       case .update:
         driver.update(to: pointer)

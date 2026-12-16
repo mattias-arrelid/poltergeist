@@ -110,7 +110,7 @@ func renderUI(to directory: String?) {
       "A very long page title, the kind a web browser tab has — it must be cut short, not widen the panel",
     windowID: 5678,
     frame: CGRect(x: 200, y: 120, width: 900, height: 640), canMove: true, canResize: true,
-    isFullScreen: false, lookup: .hitTest)
+    isFullScreen: false, lookup: .windowID)
   inspector.pointer = CGPoint(x: 310, y: 205)
   inspector.held = gesture.modifiers
   inspector.candidate = gesture

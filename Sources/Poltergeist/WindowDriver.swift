@@ -145,20 +145,22 @@ final class WindowDriver: Sendable {
   /// Starts a gesture on the window under `pointer` (Accessibility coordinates).
   ///
   /// - Parameters:
-  ///   - own: the Poltergeist window under the pointer, if there is one. It
-  ///     has to be found on the main thread, by the caller.
+  ///   - under: what the window server says is there, which is asked on the
+  ///     main thread, by the caller.
+  ///   - own: the Poltergeist window among it, if there is one.
   ///   - onSameWindow: the gesture begins in the middle of a flight: act on
   ///     the window the flight already has, not on whatever is under the
   ///     pointer now. Mid-resize the pointer can be well outside the window.
   ///   - run: handed back with `.noWindow`.
   func begin(
-    _ gesture: WindowGesture, run: Int, at pointer: CGPoint, own: OwnWindow?, onSameWindow: Bool
+    _ gesture: WindowGesture, run: Int, at pointer: CGPoint, under: WindowsUnderPointer,
+    own: OwnWindow?, onSameWindow: Bool
   ) {
     let generation = pending.withLock { $0.nextGeneration() }
     queue.async {
       let previous = onSameWindow ? self.flight.withLock { $0 } : nil
       let new = self.makeSession(
-        gesture, generation: generation, at: pointer, own: own, continuing: previous)
+        gesture, generation: generation, at: pointer, under: under, own: own, continuing: previous)
       if let new {
         self.flight.withLock { $0 = Flight(window: new.window, info: new.info) }
       } else if !onSameWindow {
@@ -200,7 +202,7 @@ final class WindowDriver: Sendable {
     queue.sync { self.finish() }
   }
 
-  /// Reports the window under `pointer` without touching it, for the inspector.
+  /// Reports which of the windows `under` the pointer a gesture would act on, without touching it, for the inspector.
   ///
   /// On a queue of its own: a probe only reads, and one waiting out the
   /// timeout of an application that does not answer must not hold up a
@@ -210,24 +212,26 @@ final class WindowDriver: Sendable {
   /// hung application is not asked ten times a second.
   ///
   /// - Parameter asking: whether the application is asked about its window
-  ///   (the inspector's **Ask its app**); otherwise only the window list is
-  ///   read (`AXWindow.listed(at:)`).
-  func probe(at pointer: CGPoint, asking: Bool) {
+  ///   (the inspector's **Ask its app**); otherwise it is told from
+  ///   the window server's answer (`AXWindow.listed(_:)`).
+  func probe(_ under: WindowsUnderPointer, at pointer: CGPoint, asking: Bool) {
     probeQueue.async {
-      guard asking else { return self.observer(.probed(AXWindow.listed(at: pointer))) }
+      guard asking else {
+        return self.observer(.probed(under.others.first.map(AXWindow.listed)))
+      }
       if let until = self.probesRestUntil.withLock({ $0 }), until > .now() {
         return self.observer(.probed(nil))
       }
       var noAnswer = false
-      switch AXWindow.find(at: pointer) {
+      switch AXWindow.find(under, at: pointer) {
       case .window(let window, let lookup):
         let described = window.describe(lookup: lookup)
         if case .failure(.noAnswer) = described { noAnswer = true }
         self.observer(.probed(try? described.get()))
-      case .noAnswer:
-        noAnswer = true
+      case .refused(let failure, _):
+        noAnswer = failure == .noAnswer
         self.observer(.probed(nil))
-      case .own, .notPermitted, .withoutPermission, .notChosen, .none:
+      case .own, .none:
         self.observer(.probed(nil))
       }
       if noAnswer {
@@ -243,7 +247,8 @@ final class WindowDriver: Sendable {
   // MARK: - On the queue
 
   private func makeSession(
-    _ gesture: WindowGesture, generation: Int, at pointer: CGPoint, own: OwnWindow?,
+    _ gesture: WindowGesture, generation: Int, at pointer: CGPoint, under: WindowsUnderPointer,
+    own: OwnWindow?,
     continuing previous: Flight?
   ) -> Session? {
     let name = gesture.label
@@ -274,7 +279,7 @@ final class WindowDriver: Sendable {
       // applications asked while Poltergeist may not ask them, which they
       // then hold against it (`Permission.application(_:)`).
       Permission.refresh()
-      switch AXWindow.find(at: pointer) {
+      switch AXWindow.find(under, at: pointer) {
       case .window(let found, let lookup):
         switch found.describe(lookup: lookup) {
         case .success(let described):
@@ -284,31 +289,23 @@ final class WindowDriver: Sendable {
           log("\(name): ignored, the \(label) window could not be read", because: failure)
           return nil
         }
-      case .notPermitted(let processID):
+      case .refused(let failure, let processID):
+        // Not "no window": there is one, and nothing could move it.
+        let outcome =
+          switch failure {
+          case .withoutPermission, .notChosen: "was not asked"
+          case .noAnswer: "could not be read"
+          default: "cannot be reached"
+          }
         log(
-          "\(name): ignored, \(Self.whose(processID)) under the pointer cannot be reached",
-          because: .notPermitted)
-        return nil
-      case .withoutPermission(let processID):
-        log(
-          "\(name): ignored, \(Self.whose(processID)) under the pointer was not asked",
-          because: .withoutPermission)
-        return nil
-      case .notChosen(let processID):
-        log(
-          "\(name): ignored, \(Self.whose(processID)) under the pointer was not asked",
-          because: .notChosen)
-        if let bundleIdentifier = NSRunningApplication(processIdentifier: processID)?
-          .bundleIdentifier
+          "\(name): ignored, \(Self.whose(processID)) under the pointer \(outcome)",
+          because: failure)
+        if failure == .notChosen,
+          let bundleIdentifier = processID.flatMap(NSRunningApplication.init(processIdentifier:))?
+            .bundleIdentifier
         {
           observer(.notChosen(bundleIdentifier: bundleIdentifier))
         }
-        return nil
-      case .noAnswer(let processID):
-        // Not "no window": there is one, and nothing could move it while its
-        // application does not answer.
-        let label = Self.applicationLabel(processID)
-        log("\(name): ignored, the \(label) window under the pointer", because: .noAnswer)
         return nil
       case .own:
         // Something of ours that is not a regular window: the menu bar item.

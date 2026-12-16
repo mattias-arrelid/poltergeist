@@ -142,11 +142,11 @@ final class InspectorState {
   /// Takes in what the gesture controller sees, at pointer rate. Assigns only
   /// what changed.
   ///
-  /// - Parameter probe: asks for the window under a point, and whether to ask
-  ///   its application; the answer comes back through `receive`.
+  /// - Parameter probe: asks which of these windows a gesture would act on, and
+  ///   whether to ask its application; the answer comes back through `receive`.
   func observe(
     held: ModifierSet, pointer: CGPoint, press: String, candidate: WindowGesture?,
-    active: WindowGesture?, probe: (CGPoint, _ asking: Bool) -> Void
+    active: WindowGesture?, probe: (WindowsUnderPointer, _ asking: Bool) -> Void
   ) {
     let now = Date()
     // Keys and gesture state are shown promptly; only the pointer position —
@@ -165,11 +165,12 @@ final class InspectorState {
     guard active == nil, !isProbing, now.timeIntervalSince(lastProbe) >= Self.probeInterval
     else { return }
     lastProbe = now
-    if let own = OwnWindow.under(pointer) {
+    let under = WindowServer.underPointer(at: pointer)
+    if let own = OwnWindow.of(under) {
       receive(.probed(own.info))
     } else {
       isProbing = true
-      probe(pointer, asksApplications)
+      probe(under, asksApplications)
     }
   }
 

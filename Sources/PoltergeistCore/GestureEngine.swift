@@ -133,7 +133,7 @@ public struct GestureEngine: Sendable {
 
     // A virtual press the shield was not yet ready for is tried again on
     // each tick, moving or not, and not on every event as well: each try
-    // reads the whole window list on the main thread.
+    // asks the window server on the main thread.
     if case .tick = input, press.virtual == .pending, !effects.contains(.tryVirtualPress) {
       effects.append(.tryVirtualPress)
     }

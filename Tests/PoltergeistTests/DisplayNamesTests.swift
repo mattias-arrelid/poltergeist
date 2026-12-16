@@ -175,10 +175,10 @@ import Testing
     #expect(window(fullScreen: true).capabilities == "nothing — full screen")
   }
 
-  /// Read from the window list alone, a window's abilities are not known,
+  /// Known from the window server alone, a window's abilities are not known,
   /// and the row does not say "nothing".
   @Test func whatAWindowAllowsIsNotGuessedWithoutAsking() {
-    let listed = window(canMove: false, canResize: false, lookup: .windowListOnly)
+    let listed = window(canMove: false, canResize: false, lookup: .windowServerOnly)
     #expect(listed.capabilities == "— its application not asked")
   }
 
