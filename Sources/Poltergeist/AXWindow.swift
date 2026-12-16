@@ -15,7 +15,7 @@ struct WindowInfo: Equatable, Sendable {
   /// Accessibility coordinates.
   var frame: CGRect
   /// These three, and the title, are had only by asking the application:
-  /// not known, and false, when `lookup` is `.windowListOnly`.
+  /// not known, and false, when `lookup` is `.windowServerOnly`.
   var canMove: Bool
   var canResize: Bool
   var isFullScreen: Bool

@@ -34,7 +34,7 @@ uv run scripts/dev.py check      # format check, lint, types, tests
 uv run scripts/dev.py install    # build, sign, copy to /Applications
 ```
 
-You need macOS 27, Xcode 27 and [uv](https://docs.astral.sh/uv/). The Xcode
+You need macOS 27.3, Xcode 27 and [uv](https://docs.astral.sh/uv/). The Xcode
 Command Line Tools alone are enough to build, test and install, but not to
 debug. `install` asks a running copy to quit first and starts it again
 afterwards; a copy that was not running is left that way.
