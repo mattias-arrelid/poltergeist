@@ -42,14 +42,17 @@ public enum PermissionGrant: UInt8, Equatable, Sendable {
 /// macOS is asked at every refusal (the target check with its prompt
 /// option): for an app set to *Ask First* it shows its own prompt, for one
 /// not chosen nothing. Neither macOS nor tccd tells the two apart before the
-/// user answers (measured on 26C62), so settings opens only at the second
-/// refusal on the same app, once per launch: someone who allowed it at
+/// user answers (measured on 26C62), so the first refusal on an app says so
+/// in a message on screen, and settings opens only at the second, once per
+/// launch: someone who allowed it at
 /// macOS's prompt never sees it, and someone who chose apps on purpose is
 /// not asked at every slip onto another one.
 public struct ChosenAppsOffer: Sendable {
   public enum Step: Equatable, Sendable {
     /// Ask macOS, which may show its prompt.
     case ask(String)
+    /// Ask macOS, and say on screen that the application is not allowed.
+    case askAndNotify(String)
     /// Ask macOS, and open settings at the permission, offering to allow it.
     case askAndOffer(String)
   }
@@ -76,6 +79,6 @@ public struct ChosenAppsOffer: Sendable {
       offered.insert(waiting)
       return .askAndOffer(waiting)
     }
-    return .ask(waiting)
+    return refusals[waiting] == 1 ? .askAndNotify(waiting) : .ask(waiting)
   }
 }

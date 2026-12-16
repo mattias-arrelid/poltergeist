@@ -31,18 +31,18 @@ import Testing
     var offer = ChosenAppsOffer()
     offer.refused("com.example.term")
     #expect(offer.take(isQuiet: false) == nil)
-    #expect(offer.take(isQuiet: true) == .ask("com.example.term"))
+    #expect(offer.take(isQuiet: true) == .askAndNotify("com.example.term"))
     #expect(offer.take(isQuiet: true) == nil)
   }
 
-  /// macOS's own prompt, for an app set to Ask First, comes at the first
-  /// refusal; settings only at the second, once per launch.
-  @Test func settingsOpensAtTheSecondRefusalOnTheSameApp() {
+  /// The first refusal on an app says so on screen, settings opens at the
+  /// second, and after that macOS is only asked.
+  @Test func eachAppGetsAMessageThenSettingsThenNeither() {
     var offer = ChosenAppsOffer()
     offer.refused("com.example.term")
-    #expect(offer.take(isQuiet: true) == .ask("com.example.term"))
+    #expect(offer.take(isQuiet: true) == .askAndNotify("com.example.term"))
     offer.refused("com.example.editor")
-    #expect(offer.take(isQuiet: true) == .ask("com.example.editor"))
+    #expect(offer.take(isQuiet: true) == .askAndNotify("com.example.editor"))
     offer.refused("com.example.term")
     #expect(offer.take(isQuiet: true) == .askAndOffer("com.example.term"))
     offer.refused("com.example.term")
@@ -53,7 +53,7 @@ import Testing
     var offer = ChosenAppsOffer()
     offer.refused("com.example.term")
     offer.refused("com.example.editor")
-    #expect(offer.take(isQuiet: true) == .ask("com.example.editor"))
+    #expect(offer.take(isQuiet: true) == .askAndNotify("com.example.editor"))
   }
 }
 
