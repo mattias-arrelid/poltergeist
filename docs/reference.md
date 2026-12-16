@@ -195,7 +195,7 @@ To uninstall, quit Poltergeist, then:
 ```sh
 rm -r /Applications/Poltergeist.app
 defaults delete com.arrelid.poltergeist
-tccutil reset Accessibility com.arrelid.poltergeist   # the permission, by its old name
+tccutil reset Accessibility com.arrelid.poltergeist   # the permission (tccutil still calls it Accessibility)
 tccutil reset PostEvent com.arrelid.poltergeist       # posting events, if granted on its own
 security delete-keychain ~/Library/Keychains/poltergeist-signing.keychain-db
 defaults delete -g NSWindowShouldDragOnGesture   # if you turned on macOS's move

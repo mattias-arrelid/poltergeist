@@ -73,7 +73,7 @@ final class InspectorState {
 
   /// Whether the window under the pointer is asked of its application, for
   /// its title and what a gesture can do with it, rather than read from the
-  /// window list alone. Off at every launch: on macOS 27.3 every application
+  /// window server alone. Off at every launch: every application
   /// asked shows in the menu bar as controlled by Poltergeist, and under a
   /// grant for chosen apps one not chosen would be asked at a hover
   /// (docs/permissions.md).

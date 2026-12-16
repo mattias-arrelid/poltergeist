@@ -57,9 +57,10 @@ own below. What peka (`../peka`, the sibling app) measured on 27.3 is marked so.
   while Poltergeist ran, `CGPreflightPostEventAccess()` said no while the
   virtual press worked, in one run until the end and in another only for a
   while; after a revoke both said yes until a restart.
-- **The permission covers posting events and Input Monitoring.** Poltergeist
+- **The whole grant covers posting events and Input Monitoring.** Poltergeist
   has no PostEvent or ListenEvent entry of its own, and tccd says no to
-  those services, while posting works with the permission alone.
+  those services, while posting works with the whole grant alone. A grant for
+  chosen apps does not cover HID posting (see below).
 - **macOS shows its dialog only while Poltergeist is not in the list.** Once
   it is, switched on or off, asking (`AXIsProcessTrustedWithOptions` with the
   prompt option) shows nothing. `TCCAccessPreflight` answers 0 for an
@@ -151,11 +152,9 @@ source is named.
   `NSEvent.pressedMouseButtons` nor `CGEventSource.buttonState`. The release,
   posted as the shield goes down over the chosen app, is delivered (level 1 to a
   chosen target). Peka's clicks, which land on chosen apps, go through for the
-  same reason.
-- `CGEvent.postToPid` is no way round: it changes neither
-  `NSEvent.pressedMouseButtons`, which is all AeroSpace goes by, nor
-  `CGEventSource.buttonState`. Without the press AeroSpace puts a tiled
-  window back once the pointer stops.
+  same reason. Without a press AeroSpace puts a tiled window back once the
+  pointer stops, so a gesture with a virtual press runs without it under Choose
+  Apps (`WindowGesture.runnable`).
 - The Accessibility hit-test: the system-wide element fails with
   `cannotComplete` (TypeWhisper). An application's own element answers.
 - What a helper process draws in an application's window: a hit-test in

@@ -360,9 +360,10 @@ import` in the one file that needs it.
   screen. It is up while the keys of a press-and-hold gesture are held (the
   press can come at any moment) and while any gesture with a press runs. The
   press — real or virtual — lands on it. There is no event tap.
-- Under a grant for chosen apps the virtual press does not arrive,
-  posted to the HID system or to the session: it lands on our own shield,
-  and Poltergeist cannot be one of its own chosen apps. The gesture runs without it
+- Under a grant for chosen apps the virtual press does not arrive, posted
+  anywhere: the HID tap, which sets the global button state AeroSpace reads,
+  refuses a chosen-apps sender, and the paths that would admit it do not set
+  that state (`docs/permissions.md`). The gesture runs without it
   (`WindowGesture.runnable`).
 - The virtual press is never posted while tccd says the permission is
   missing: posting an event then puts up macOS's "would like to control this
