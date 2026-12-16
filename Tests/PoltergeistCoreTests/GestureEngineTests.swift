@@ -368,6 +368,61 @@ import Testing
     #expect(session.engine.isShieldUp)
   }
 
+  // MARK: When the pointer matters
+
+  @Test func thePointerMattersFromTheKeysToTheEnd() {
+    var session = Session(gestures: [Self.plainMove])
+    #expect(!session.engine.needsPointer)
+    // On the way to the gesture's keys, and with keys of no gesture.
+    _ = session.hold([.fn])
+    #expect(!session.engine.needsPointer)
+    _ = session.hold([.fn, .control])
+    #expect(session.engine.needsPointer)
+    _ = session.feed(.pointerMoved)
+    #expect(session.engine.needsPointer)
+    _ = session.hold([])
+    #expect(!session.engine.needsPointer)
+  }
+
+  @Test func anOrdinaryDragNeedsNoPointer() {
+    var session = Session(gestures: [Self.plainMove, Self.native])
+    session.realPress = true
+    _ = session.feed(.press)
+    #expect(!session.engine.needsPointer)
+  }
+
+  /// A native move is decided at the press: letting the keys go before the
+  /// first drag does not stop macOS, nor the gesture.
+  @Test func aNativeMoveNeedsThePointerFromThePressWhateverTheKeysDo() {
+    var session = Session(gestures: [Self.native])
+    _ = session.hold(Self.keys)
+    session.realPress = true
+    _ = session.feed(.press)
+    #expect(session.engine.needsPointer)
+    _ = session.hold([])
+    #expect(session.engine.needsPointer)
+    #expect(session.feed(.pointerDragged) == [.begin(Self.native, onSameWindow: false)])
+    session.realPress = false
+    _ = session.feed(.release)
+    #expect(!session.engine.needsPointer)
+  }
+
+  /// A press that took over from the virtual one is told apart by how the
+  /// pointer's movement arrives.
+  @Test func aPressSeenOutByTheShieldStillNeedsThePointer() {
+    var session = Session(gestures: [Self.resize])
+    _ = session.hold(Self.keys)
+    session.realPress = true
+    _ = session.feed(.press)
+    _ = session.feed(.pointerDragged)
+    _ = session.hold([])
+    #expect(session.engine.isShieldUp)
+    #expect(session.engine.needsPointer)
+    session.realPress = false
+    _ = session.feed(.release)
+    #expect(!session.engine.needsPointer)
+  }
+
   // MARK: Stopping
 
   @Test func stoppingLeavesNothingHeldOrUp() {
