@@ -2,10 +2,9 @@ import AppKit
 import Observation
 import PoltergeistCore
 import ServiceManagement
-import Synchronization
 
-/// An application Poltergeist may not control under a grant for chosen apps
-/// (macOS 27.3), which a gesture was just refused on.
+/// An application Poltergeist may not control under a grant for chosen apps,
+/// which a gesture was just refused on.
 struct RefusedApp: Equatable {
   let bundleIdentifier: String
   let name: String
@@ -34,14 +33,16 @@ final class SystemStatus {
   /// How far the permission goes.
   private(set) var grant = Permission.grant
   /// Whether gestures may act on other apps' windows at all: every app's,
-  /// or (macOS 27.3) those of the apps chosen in System Settings.
+  /// or those of the apps chosen in System Settings.
   var isGranted: Bool { grant.mayAsk }
   /// The application a gesture was last refused on for not being one of the
   /// chosen apps, until Poltergeist may control it.
   private(set) var refusedApp: RefusedApp?
-  /// Whether Poltergeist is in the list in System Settings, switched on or
-  /// off; `nil` if that cannot be told. Decides what the button does.
+  /// Whether Poltergeist is in the list in System Settings; `nil` if that
+  /// cannot be told. Decides what the button does.
   private(set) var isListed = Permission.isListed
+  /// Whether macOS has been asked for the permission during this launch.
+  @ObservationIgnored private var hasAsked = false
   private(set) var mayPostEvents = Permission.mayPostEvents
   private(set) var systemDrag = SystemDragGesture.state
   private(set) var launchesAtLogin = SMAppService.mainApp.status == .enabled
@@ -64,6 +65,14 @@ final class SystemStatus {
     self.grant = grant
     self.isListed = isListed
     self.refusedApp = refusedApp
+  }
+
+  /// The permission button: leads to the pane in System Settings, where the
+  /// user grants the permission or changes how far it goes.
+  func openPermission() {
+    let step = PermissionStep.next(isGranted: isGranted, isListed: isListed, hasAsked: hasAsked)
+    if step == .askAndOpenSettings { hasAsked = true }
+    Permission.perform(step)
   }
 
   /// A gesture was refused on the application with `bundleIdentifier`: it
@@ -99,17 +108,12 @@ final class SystemStatus {
   }
 
   private func refreshPermission() {
-    let grant = Permission.grant
-    Permission.lastKnownGrant.store(grant, ordering: .relaxed)
+    let grant = Permission.refresh()
     if grant != self.grant { self.grant = grant }
     // Asking adds Poltergeist to the list, and tccd announces that too.
     let listed = Permission.isListed
     if listed != isListed { isListed = listed }
-    if let app = refusedApp,
-      grant == .all || (grant == .chosenApps && Permission.mayControl(app.bundleIdentifier))
-    {
-      refusedApp = nil
-    }
+    if let app = refusedApp, Permission.mayControl(app.bundleIdentifier) { refusedApp = nil }
     let post = Permission.mayPostEvents
     if post != mayPostEvents { mayPostEvents = post }
   }

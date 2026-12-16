@@ -164,10 +164,7 @@ struct GestureSettingsView: View {
         )
         .foregroundStyle(status.isGranted ? .orange : .red)
         Spacer()
-        let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
-        Button("Open System Settings") {
-          state.perform(step)
-        }
+        PermissionButton(status: status)
       }
       .padding(.horizontal, 20)
       .padding(.vertical, 10)

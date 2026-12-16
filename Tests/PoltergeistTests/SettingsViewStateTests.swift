@@ -6,15 +6,6 @@ import Testing
 
 @MainActor
 @Suite struct SettingsViewStateTests {
-  @Test func afterAskingOnceThePermissionButtonLeadsToSystemSettings() {
-    let state = SettingsViewState()
-    #expect(state.permissionStep(isGranted: true, isListed: nil) == .openSettings)
-    #expect(state.permissionStep(isGranted: false, isListed: nil) != .openSettings)
-    state.hasRequestedAccess = true
-    // Where tccd cannot say whether Poltergeist is in the list.
-    #expect(state.permissionStep(isGranted: false, isListed: nil) == .openSettings)
-  }
-
   /// A gesture's preview plays from when it was selected, and again from
   /// the beginning when it is selected again.
   @Test func aPreviewStartsWhenItsGestureIsSelected() {

@@ -272,11 +272,8 @@ final class WindowDriver: Sendable {
       // change it announced: had that announcement been missed, a grant
       // would leave every gesture refused, and a revoke would have
       // applications asked while Poltergeist may not ask them, which they
-      // then hold against it (`Permission.lastKnownGrant`).
-      Permission.lastKnownGrant.store(Permission.grant, ordering: .relaxed)
-      // Beyond that, no asking whether we may (`AXIsProcessTrusted`): from
-      // macOS 27.3 the permission can cover some applications and not
-      // others, and only the answer to the call itself tells which.
+      // then hold against it (`Permission.application(_:)`).
+      Permission.refresh()
       switch AXWindow.find(at: pointer) {
       case .window(let found, let lookup):
         switch found.describe(lookup: lookup) {

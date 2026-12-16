@@ -93,17 +93,22 @@ struct AXWindow {
   /// then the window stayed in the background.
   ///
   /// - Returns: whether the app was frontmost when we stopped waiting, and
-  ///   the first Accessibility call that failed, if one did. On macOS 27.3
-  ///   this may be the first call that changes anything, and so the one an
-  ///   *Ask First* grant asks the user about (docs/permissions.md).
+  ///   the first Accessibility call that failed, if one did.
   func focus() -> (isFrontmost: Bool, failure: AccessibilityFailure?) {
     let pid = processID
-    let application = AXUIElementCreateApplication(pid)
-    let failure = [
+    let raised = [
       AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue),
       AXUIElementPerformAction(element, kAXRaiseAction as CFString),
-      AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue),
     ].lazy.compactMap(AccessibilityFailure.init).first
+    let broughtForward: AccessibilityFailure? =
+      switch Permission.application(pid) {
+      case .success(let application):
+        AccessibilityFailure(
+          AXUIElementSetAttributeValue(
+            application, kAXFrontmostAttribute as CFString, kCFBooleanTrue))
+      case .failure(let refusal): refusal
+      }
+    let failure = raised ?? broughtForward
     let running = NSRunningApplication(processIdentifier: pid)
     running?.activate()
 
@@ -240,7 +245,7 @@ struct AXWindow {
     /// (`Permission.lastKnownGrant`). Whose window it is comes from the
     /// window list.
     case withoutPermission(processID: pid_t?)
-    /// macOS 27.3, a grant for chosen apps: the window's application is not
+    /// Under a grant for chosen apps: the window's application is not
     /// one of them, and was not asked.
     case notChosen(processID: pid_t)
     /// The application whose window is there did not answer in time.
@@ -282,18 +287,11 @@ struct AXWindow {
     var isRefused = false
     var refusedProcessID: pid_t?
     // Under a grant for chosen apps: the first application passed over
-    // because it is not one of them (`Permission.mayControl`). Passed over
+    // because it is not one of them (`Permission.application`). Passed over
     // as one that refuses is: only panels are ever looked past
     // (`WindowList.candidates`), and whether one is a real window or an
     // overlay that draws nothing there cannot be told without asking.
     var notChosen: pid_t?
-    func isChosen(_ processID: pid_t) -> Bool {
-      guard grant == .chosenApps,
-        let bundleIdentifier = NSRunningApplication(processIdentifier: processID)?
-          .bundleIdentifier
-      else { return true }
-      return Permission.mayControl(bundleIdentifier)
-    }
     // Read again just before asking: the shield may have come up while the
     // window list was being read. `ClickShield.raise()` publishes the ids
     // before it shows the windows, so this leaves only the hit-test itself.
@@ -320,13 +318,11 @@ struct AXWindow {
     var unanswered: pid_t?
     for candidate in WindowList.candidates(at: point, in: listed, ownProcessID: ownProcessID)
     where candidate.processID != unanswered {
-      guard isChosen(candidate.processID) else {
-        notChosen = notChosen ?? candidate.processID
-        continue
-      }
       switch accessibilityWindow(of: candidate) {
       case .success(let window?):
         return .window(window, .windowList)
+      case .failure(.notChosen):
+        notChosen = notChosen ?? candidate.processID
       case .failure(.notPermitted):
         isRefused = true
         refusedProcessID = refusedProcessID ?? candidate.processID
@@ -382,7 +378,11 @@ struct AXWindow {
   private static func accessibilityWindow(
     of target: ListedWindow
   ) -> Result<AXWindow?, AccessibilityFailure> {
-    let application = AXUIElementCreateApplication(target.processID)
+    let application: AXUIElement
+    switch Permission.application(target.processID) {
+    case .success(let element): application = element
+    case .failure(let refusal): return .failure(refusal)
+    }
     let windows: [AXUIElement]
     switch copy(application, kAXWindowsAttribute) {
     case .success(let value): windows = value as? [AXUIElement] ?? []
