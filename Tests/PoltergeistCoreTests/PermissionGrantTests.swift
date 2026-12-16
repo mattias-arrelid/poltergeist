@@ -3,25 +3,19 @@ import Testing
 @testable import PoltergeistCore
 
 @Suite struct PermissionGrantTests {
-  let older = PermissionPane.deviceControlAndDataAccess
-  let newer = PermissionPane.systemAndAppProtectionOverride
-
   @Test func tccdsYesIsEveryApp() {
-    for pane in [older, newer] {
-      #expect(PermissionGrant(isAllowedForAll: true, isListed: true, pane: pane) == .all)
-    }
+    #expect(PermissionGrant(isAllowedForAll: true, isListed: true) == .all)
   }
 
-  /// On 27.3 the list has no switch: listed and refused is a grant for
-  /// chosen apps (measured, 26C62).
-  @Test func listedButRefusedIsChosenAppsFrom27Point3() {
-    #expect(PermissionGrant(isAllowedForAll: false, isListed: true, pane: newer) == .chosenApps)
-    #expect(PermissionGrant(isAllowedForAll: false, isListed: true, pane: older) == .none)
+  /// The list has no switch: listed and refused is a grant for chosen apps
+  /// (measured, 26C62).
+  @Test func listedButRefusedIsChosenApps() {
+    #expect(PermissionGrant(isAllowedForAll: false, isListed: true) == .chosenApps)
   }
 
   @Test func notListedIsNone() {
     for listed in [false, nil] as [Bool?] {
-      #expect(PermissionGrant(isAllowedForAll: false, isListed: listed, pane: newer) == .none)
+      #expect(PermissionGrant(isAllowedForAll: false, isListed: listed) == .none)
     }
   }
 

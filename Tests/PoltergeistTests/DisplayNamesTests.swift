@@ -61,23 +61,14 @@ import Testing
     }
   }
 
-  /// Without the permission the row leads with what that costs; where
-  /// macOS shows no dialog (27.3), it says how to add Poltergeist in the pane.
+  /// Without the permission the row leads with what that costs, and says how
+  /// to add Poltergeist in the pane.
   @Test func withoutThePermissionTheRowSaysNothingWorksAndHowToGiveIt() {
-    let newer = PermissionPane.systemAndAppProtectionOverride
-      .missingExplanation(for: .askAndOpenSettings)
-    #expect(newer.hasPrefix("Gestures will not work at all until you give "))
-    #expect(newer.contains("Click Open System Settings above"))
-    #expect(newer.contains("then + under the list"))
-    #expect(newer.contains("Recently Requested"))
-  }
-
-  /// The row names the button as it is labelled.
-  @Test func beforeThePaneIsRenamedTheRowFollowsTheButton() {
-    let older = PermissionPane.deviceControlAndDataAccess
-    #expect(older.missingExplanation(for: .ask).contains("Click Request Access… above"))
-    #expect(
-      older.missingExplanation(for: .openSettings).contains("Click Open System Settings above"))
+    let missing = PermissionText.missingExplanation
+    #expect(missing.hasPrefix("Gestures will not work at all until you give "))
+    #expect(missing.contains("Click Open System Settings above"))
+    #expect(missing.contains("then + under the list"))
+    #expect(missing.contains("Recently Requested"))
   }
 
   // MARK: Gesture summary and descriptions
@@ -140,21 +131,19 @@ import Testing
   /// A missing permission's tooltip says what does not work and where to
   /// allow it; one that is there says what it gives.
   @Test func thePermissionTooltipsSayWhatIsLostAndWhereToAllowIt() {
-    let pane = PermissionPane.deviceControlAndDataAccess
     for missing in [
-      InspectorText.permissionHelp(grant: .none, pane: pane),
-      InspectorText.postEventsHelp(isAllowed: false, grant: .none, pane: pane),
+      InspectorText.permissionHelp(grant: .none),
+      InspectorText.postEventsHelp(isAllowed: false, grant: .none),
     ] {
       #expect(missing.hasPrefix("Not allowed. "))
-      #expect(missing.hasSuffix("System Settings → \(pane.path)."))
+      #expect(missing.hasSuffix("System Settings → \(PermissionPane.path)."))
     }
-    #expect(InspectorText.permissionHelp(grant: .all, pane: pane).hasPrefix("Allowed. "))
-    let newer = PermissionPane.systemAndAppProtectionOverride
-    let chosen = InspectorText.permissionHelp(grant: .chosenApps, pane: newer)
+    #expect(InspectorText.permissionHelp(grant: .all).hasPrefix("Allowed. "))
+    let chosen = InspectorText.permissionHelp(grant: .chosenApps)
     #expect(chosen.hasPrefix("Chosen apps only. "))
-    #expect(chosen.contains("System Settings → \(newer.path)"))
+    #expect(chosen.contains("System Settings → \(PermissionPane.path)"))
     #expect(
-      InspectorText.postEventsHelp(isAllowed: true, grant: .all, pane: pane).hasPrefix("Allowed. "))
+      InspectorText.postEventsHelp(isAllowed: true, grant: .all).hasPrefix("Allowed. "))
   }
 
   private func window(

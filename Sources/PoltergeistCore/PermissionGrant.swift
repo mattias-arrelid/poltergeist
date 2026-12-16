@@ -2,8 +2,8 @@
 public enum PermissionGrant: UInt8, Equatable, Sendable {
   /// Not granted: no application is asked anything.
   case none
-  /// macOS 27.3 and later: granted for the applications the user chose in
-  /// System Settings ("Choose Apps"). Which ones is asked per application
+  /// Granted for the applications the user chose in System Settings
+  /// ("Choose Apps"). Which ones is asked per application
   /// (`AXIsProcessTrustedWithOptions` with a target) before it is asked
   /// anything else.
   case chosenApps
@@ -14,13 +14,12 @@ public enum PermissionGrant: UInt8, Equatable, Sendable {
   ///   - isAllowedForAll: tccd's answer for the permission. Under a grant for
   ///     chosen apps it is no (measured on 27.3, 26C62).
   ///   - isListed: whether Poltergeist is in the list in System Settings.
-  ///     From 27.3 the list has no switch: an entry tccd says no to is a
-  ///     grant for chosen apps (possibly none yet). Before 27.3 it is an entry
-  ///     switched off.
-  public init(isAllowedForAll: Bool, isListed: Bool?, pane: PermissionPane) {
+  ///     The list has no switch, so an entry tccd says no to is a grant for
+  ///     chosen apps (possibly none yet).
+  public init(isAllowedForAll: Bool, isListed: Bool?) {
     if isAllowedForAll {
       self = .all
-    } else if isListed == true, pane == .systemAndAppProtectionOverride {
+    } else if isListed == true {
       self = .chosenApps
     } else {
       self = .none
@@ -38,8 +37,7 @@ public enum PermissionGrant: UInt8, Equatable, Sendable {
 }
 
 /// What to do about an application a gesture was refused on because
-/// Poltergeist may not control it (macOS 27.3, a grant for chosen apps), and
-/// when: only once the gesture is over and nothing of it is on screen.
+/// Poltergeist may not control it (a grant for chosen apps), and when: only once the gesture is over and nothing of it is on screen.
 ///
 /// macOS is asked at every refusal (the target check with its prompt
 /// option): for an app set to *Ask First* it shows its own prompt, for one

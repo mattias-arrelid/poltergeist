@@ -1,77 +1,38 @@
-/// Where System Settings keeps the switch that lets Poltergeist move and
-/// resize other apps' windows. macOS has renamed it more than once, so the
+/// Where System Settings lists the apps that may control other apps,
+/// Poltergeist among them. macOS has renamed it more than once, so the
 /// windows and the docs say what the user will actually find.
 ///
-/// The permission behind it is the same one throughout: the Accessibility
-/// API (`AXIsProcessTrusted`, the TCC service `tccutil` calls
-/// `Accessibility`). Only where System Settings lists it changes.
-public enum PermissionPane: Equatable, Sendable {
-  /// macOS 27.0 to 27.2: Accessibility, renamed.
-  case deviceControlAndDataAccess
-  /// macOS 27.3 and later. The old list is split in two: assistive tools
-  /// (screen readers, voice control) stay under Accessibility, and apps that
-  /// control other apps, Poltergeist among them, are listed here.
-  case systemAndAppProtectionOverride
-
-  public init(macOSMajor major: Int, minor: Int) {
-    self = (major, minor) >= (27, 3) ? .systemAndAppProtectionOverride : .deviceControlAndDataAccess
-  }
-
+/// The permission behind it is the Accessibility API's throughout (the TCC
+/// service `tccutil` calls `Accessibility`). Only where System Settings lists
+/// it changes.
+public enum PermissionPane {
   /// As System Settings spells it.
-  public var name: String {
-    switch self {
-    case .deviceControlAndDataAccess: "Device Control and Data Access"
-    case .systemAndAppProtectionOverride: "System & App Protection Override"
-    }
-  }
+  public static let name = "System & App Protection Override"
 
   /// The way there from the top of System Settings.
-  public var path: String { "Privacy & Security → \(name)" }
+  public static let path = "Privacy & Security → \(name)"
 
-  /// Whether asking for the permission (`AXIsProcessTrustedWithOptions` with
-  /// its prompt option) shows macOS's dialog. On 27.3 it shows nothing:
-  /// tccd logs that Accessibility "does not allow prompting" (measured on
-  /// beta 2, CapSoftware/Cap#4424; see docs/permissions.md).
-  public var showsPrompt: Bool {
-    self == .deviceControlAndDataAccess
-  }
-
-  /// The address that opens the pane. The anchor is undocumented; on 27.3
-  /// it opens System & App Protection Override (measured on 26C62).
-  public var settingsURL: String {
+  /// The address that opens the pane. The anchor is undocumented; it opens
+  /// this pane on 27.3 (measured on 26C62).
+  public static let settingsURL =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-  }
 }
 
-/// What the permission button does when clicked.
+/// What the permission button does when clicked. It opens the pane either
+/// way: macOS shows no dialog of its own for this permission.
 public enum PermissionStep: Equatable, Sendable {
-  /// Ask macOS. It shows its own dialog, which adds Poltergeist to the list
-  /// in System Settings and offers to open it.
-  case ask
-  /// Go straight to the list.
-  case openSettings
-  /// Ask macOS, which shows nothing but may add Poltergeist to the list,
-  /// and open the list: one click, one thing on screen.
+  /// Ask macOS first, which puts Poltergeist under + ▸ Recently Requested in
+  /// the pane; opened without asking, the pane does not offer it.
   case askAndOpenSettings
+  case openSettings
 
-  /// One thing on screen per click. Where macOS shows a dialog, asking is
-  /// that thing: it has its own "Open System Settings" button, so opening
-  /// the pane as well would put two things up. macOS shows it only while
-  /// Poltergeist is not in the list at all, switched on or off: once it is
-  /// (`isListed`), asking shows nothing, and the button is a plain shortcut
-  /// to the pane, as it is once the permission is granted.
-  ///
   /// - Parameters:
   ///   - isListed: whether Poltergeist is in the list, or `nil` where that
   ///     cannot be told. It is current: removed from the list, Poltergeist
-  ///     asks again, and macOS shows its dialog again.
+  ///     asks again.
   ///   - hasAsked: whether it was asked during this launch, which stands in
-  ///     for `isListed` where that cannot be told: asking adds Poltergeist
-  ///     to the list, and a second ask would put nothing on screen.
-  public static func next(
-    isGranted: Bool, isListed: Bool?, hasAsked: Bool, pane: PermissionPane
-  ) -> Self {
-    if isGranted || (isListed ?? hasAsked) { return .openSettings }
-    return pane.showsPrompt ? .ask : .askAndOpenSettings
+  ///     for `isListed` where that cannot be told.
+  public static func next(isGranted: Bool, isListed: Bool?, hasAsked: Bool) -> Self {
+    isGranted || (isListed ?? hasAsked) ? .openSettings : .askAndOpenSettings
   }
 }

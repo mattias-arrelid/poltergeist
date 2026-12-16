@@ -82,11 +82,10 @@ final class SettingsViewState {
   /// Whether macOS has been asked for the permission during this launch.
   var hasRequestedAccess = false
 
-  /// What the permission button does next; its title follows from this.
+  /// What the permission button does next.
   func permissionStep(isGranted: Bool, isListed: Bool?) -> PermissionStep {
     PermissionStep.next(
-      isGranted: isGranted, isListed: isListed, hasAsked: hasRequestedAccess,
-      pane: Permission.pane)
+      isGranted: isGranted, isListed: isListed, hasAsked: hasRequestedAccess)
   }
 
   func perform(_ step: PermissionStep) {
@@ -150,20 +149,18 @@ struct GeneralSettingsView: View {
         permissionRow
         // Its own row, there only while the permission is missing.
         if !status.isGranted {
-          Text(
-            Permission.pane.missingExplanation(
-              for: state.permissionStep(isGranted: false, isListed: status.isListed)))
+          Text(PermissionText.missingExplanation)
         }
         if status.grant == .chosenApps {
           Text(PermissionText.chosenAppsExplanation)
         }
         // Its own row, there only while a gesture was refused on an app that
-        // is not one of the chosen ones (macOS 27.3).
+        // is not one of the chosen ones.
         if status.grant == .chosenApps, let app = status.refusedApp {
           refusedAppRow(app)
         }
       } footer: {
-        Text(Permission.pane.explanation)
+        Text(PermissionText.explanation)
       }
       Section {
         Toggle(
@@ -215,7 +212,7 @@ struct GeneralSettingsView: View {
       // Always present: the row keeps its height, and once access is granted
       // it stays a shortcut to the right place in System Settings.
       let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
-      Button(step == .ask ? "Request Access…" : "Open System Settings") {
+      Button("Open System Settings") {
         state.perform(step)
       }
     } label: {

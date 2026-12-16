@@ -11,7 +11,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Poltergeist",
-  platforms: [.macOS("27.0")],
+  platforms: [.macOS("27.3")],
   targets: [
     // Pure logic: no AppKit, no Accessibility. Everything here is unit-tested.
     .target(name: "PoltergeistCore", swiftSettings: strict),
