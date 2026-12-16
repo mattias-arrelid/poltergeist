@@ -71,6 +71,13 @@ import Testing
     #expect(missing.contains("Recently Requested"))
   }
 
+  /// It names the app, and the second try does open settings.
+  @Test func theNoticeNamesTheAppAndSaysToTryAgain() {
+    #expect(
+      PermissionText.refusedNotice("Safari")
+        == "You have not granted Poltergeist access to control Safari. Try again for help.")
+  }
+
   // MARK: Gesture summary and descriptions
 
   /// The UI rule: a summary states every option, defaults included.

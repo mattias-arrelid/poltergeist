@@ -46,16 +46,22 @@ enum Services {
       window("settings", isOpen: isOpen)
     })
 
-  /// A gesture was refused on an application Poltergeist may not control
-  /// (macOS 27.3): macOS is asked, which for an app set to Ask First shows
-  /// its own prompt; at the second refusal settings opens at the permission
-  /// too, offering to allow it (`ChosenAppsOffer`).
+  private static let notice = Notice()
+
+  /// A gesture was refused on an application Poltergeist may not control:
+  /// macOS is asked, which for an app set to Ask First shows its own prompt.
+  /// The first refusal also says so on screen; at the second, settings opens
+  /// at the permission, saying how to allow it (`ChosenAppsOffer`).
   static func offerToAllow(_ step: ChosenAppsOffer.Step) {
     switch step {
     case .ask(let bundleIdentifier):
       Permission.askToControl(bundleIdentifier)
+    case .askAndNotify(let bundleIdentifier):
+      Permission.askToControl(bundleIdentifier)
+      notice.show(PermissionText.refusedNotice(RefusedApp(bundleIdentifier: bundleIdentifier).name))
     case .askAndOffer(let bundleIdentifier):
       Permission.askToControl(bundleIdentifier)
+      notice.hide()
       status.refused(bundleIdentifier)
       settingsWindow.show(tab: SettingsTab.general)
     }

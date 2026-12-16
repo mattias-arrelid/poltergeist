@@ -152,6 +152,12 @@ enum PermissionText {
     + "Poltergeist from the list in System Settings, add it again, and choose Override System "
     + "Protections."
 
+  /// On screen at the first gesture refused on an app; the second opens
+  /// settings (`ChosenAppsOffer`).
+  static func refusedNotice(_ name: String) -> String {
+    "You have not granted Poltergeist access to control \(name). Try again for help."
+  }
+
   /// The settings row for an app a gesture was refused on under a grant for
   /// chosen apps.
   static func refusedAppExplanation(_ name: String) -> String {

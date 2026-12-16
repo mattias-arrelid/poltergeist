@@ -65,6 +65,11 @@ func renderUI(to directory: String?) {
       settings: settings, state: SettingsViewState(), status: chosen, showInspector: {}),
     to: "\(directory)/settings-chosen-apps.png")
 
+  // On screen at the first gesture refused on such an app.
+  render(
+    NoticeView(text: PermissionText.refusedNotice("TextEdit")).padding(24),
+    to: "\(directory)/notice.png")
+
   // The menu bar icon, enlarged: without and with errors, each also as the
   // menu bar dims it while gestures are off (approximated here).
   render(

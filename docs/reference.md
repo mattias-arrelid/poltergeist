@@ -89,9 +89,9 @@ System & App Protection Override**. There you choose how far the permission goes
 
 - **Override System Protections**: every app. Everything works.
 - **Choose Apps**: the apps you pick, each set to **Always** or **Ask First**
-  (macOS asks again every day). Gestures do nothing in other apps; the second
-  one you try on the same app opens the settings window, which says how to add
-  it. Poltergeist cannot make a virtual press, so a gesture with one runs
+  (macOS asks again every day). Gestures do nothing in other apps: the first
+  one you try on an app shows a message on screen, and the second opens the
+  settings window, which says how to add it. Poltergeist cannot make a virtual press, so a gesture with one runs
   without it, and AeroSpace puts a tiled window back when you let go.
 
 To go from chosen apps to every app, remove Poltergeist from the list and add
