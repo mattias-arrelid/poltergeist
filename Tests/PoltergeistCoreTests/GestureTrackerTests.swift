@@ -16,7 +16,7 @@ import Testing
       tracker.handle(held: move.modifiers, gestures: gestures, enabled: true) == [.begin(move)])
     #expect(tracker.active == move)
     #expect(tracker.handle(held: move.modifiers, gestures: gestures, enabled: true) == [.update])
-    #expect(tracker.handle(held: [.fn], gestures: gestures, enabled: true) == [.end])
+    #expect(tracker.handle(held: [.fn], gestures: gestures, enabled: true) == [.end, .flightOver])
     #expect(tracker.active == nil)
     #expect(tracker.handle(held: [], gestures: gestures, enabled: true) == [])
   }
@@ -40,7 +40,7 @@ import Testing
     // move does not begin until the pointer moves again.
     #expect(
       tracker.handle(held: move.modifiers, gestures: gestures, enabled: true, pointerMoved: false)
-        == [.end])
+        == [.end, .flightOver])
     #expect(tracker.active == nil)
     #expect(
       tracker.handle(held: move.modifiers, gestures: gestures, enabled: true) == [.begin(move)])
@@ -78,7 +78,7 @@ import Testing
     )
     #expect(
       tracker.handle(held: [.fn, .control], gestures: [move, float], enabled: true)
-        == [.end, .begin(move)])
+        == [.end, .flightOver, .begin(move)])
   }
 
   @Test func firstGestureWinsOnDuplicateModifiers() {
@@ -99,7 +99,10 @@ import Testing
   @Test func disablingMidGestureEndsIt() {
     var tracker = GestureTracker()
     _ = tracker.handle(held: move.modifiers, gestures: gestures, enabled: true)
-    #expect(tracker.handle(held: move.modifiers, gestures: gestures, enabled: false) == [.end])
+    #expect(
+      tracker.handle(held: move.modifiers, gestures: gestures, enabled: false) == [
+        .end, .flightOver,
+      ])
     #expect(tracker.handle(held: move.modifiers, gestures: gestures, enabled: false) == [])
   }
 
@@ -162,8 +165,8 @@ import Testing
     #expect(step(&tracker, [.fn, .control, .option]) == [.begin(Self.resize)])
     // The flight began with fn+control+option. Without option it is over,
     // and what follows picks its own window.
-    #expect(step(&tracker, [.fn, .control]) == [.end, .begin(Self.move)])
-    #expect(step(&tracker, [], moved: false) == [.end])
+    #expect(step(&tracker, [.fn, .control]) == [.end, .flightOver, .begin(Self.move)])
+    #expect(step(&tracker, [], moved: false) == [.end, .flightOver])
     #expect(step(&tracker, [.fn, .control]) == [.begin(Self.move)])
   }
 
@@ -172,7 +175,7 @@ import Testing
     #expect(step(&tracker, [.fn, .control]) == [.begin(Self.move)])
     #expect(
       tracker.handle(held: [.fn, .control], gestures: Self.flightGestures, enabled: false)
-        == [.end])
+        == [.end, .flightOver])
     #expect(step(&tracker, [.fn, .control]) == [.begin(Self.move)])
   }
 }

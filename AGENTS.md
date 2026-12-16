@@ -274,10 +274,13 @@ import` in the one file that needs it.
   `AXIsProcessTrusted()` is not asked at all: while Poltergeist is not
   trusted, asking it adds Poltergeist to the list in System Settings. A
   refused move or resize is logged once per gesture, and the gesture goes on.
-- While a gesture runs on another app's window, that app's
+- While a flight runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
-  and back on after the end commands. Chromium and Electron apps draw frames
-  set through Accessibility slowly while it is on. It is turned off before
+  and back on after the end commands of its last gesture (`.flightOver`),
+  not between its gestures. Chromium and Electron apps draw frames set
+  through Accessibility slowly while it is on, and apps animate them: on
+  between a move and a resize, Safari slid into the tile AeroSpace put it
+  back in, and AeroSpace took the slide for a drag. It is turned off before
   the begin commands: AeroSpace turns it back on after its own frame changes
   when it finds it on.
 - Gestures on our own windows go through AppKit (`OwnWindow`), found on the

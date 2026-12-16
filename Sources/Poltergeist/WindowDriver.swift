@@ -69,8 +69,6 @@ final class WindowDriver: Sendable {
     var unreportedPointer: CGPoint?
     var isReportScheduled = false
     var isQuiet: Bool { quietUntil.map { $0 > .now() } ?? false }
-    /// Turned off for the gesture; turned back on when it ends.
-    let enhancedUserInterface: EnhancedUserInterface?
 
     func snapshot(pointer: CGPoint, actual: CGRect?) -> SessionSnapshot {
       SessionSnapshot(
@@ -132,6 +130,10 @@ final class WindowDriver: Sendable {
   /// The window the flight in progress acts on (see `GestureTracker`): that
   /// of its last gesture to find one. Only touched on `queue`.
   private let flight = Mutex<Flight?>(nil)
+  /// The application's enhanced user interface, turned off for the flight in
+  /// progress and turned back on when it is over (`endFlight()`), not between
+  /// its gestures. Only touched on `queue`.
+  private let suspendedUserInterface = Mutex<EnhancedUserInterface?>(nil)
   private let observer: @Sendable (Event) -> Void
 
   /// While set, every update is read back and reported — one extra
@@ -158,6 +160,9 @@ final class WindowDriver: Sendable {
   ) {
     let generation = pending.withLock { $0.nextGeneration() }
     queue.async {
+      // A flight's begin comes after the last one's `endFlight()`; this is
+      // only in case it did not.
+      if !onSameWindow { self.restoreUserInterface() }
       let previous = onSameWindow ? self.flight.withLock { $0 } : nil
       let new = self.makeSession(
         gesture, generation: generation, at: pointer, under: under, own: own, continuing: previous)
@@ -193,6 +198,17 @@ final class WindowDriver: Sendable {
   func end() {
     _ = pending.withLock { $0.nextGeneration() }
     queue.async { self.finish() }
+  }
+
+  /// The flight is over (see `GestureTracker`): what was set up for its
+  /// window is undone, after the end commands of its last gesture.
+  func endFlight() {
+    queue.async { self.finishFlight() }
+  }
+
+  /// Like `endFlight()`, but returns only once it is done. For app termination.
+  func endFlightAndWait() {
+    queue.sync { self.finishFlight() }
   }
 
   /// Like `end()`, but returns only once the end signal and command are done.
@@ -356,13 +372,16 @@ final class WindowDriver: Sendable {
     // of its own, and AeroSpace, for one, turns the attribute back on
     // afterwards if it finds it on. Not for a native move, where macOS does
     // the moving, nor for our own windows, which no Accessibility call reaches.
-    var enhancedUserInterface: EnhancedUserInterface?
-    if window is AXWindow, gesture.operation != .nativeMove {
-      enhancedUserInterface = EnhancedUserInterface.suspend(
-        processID: info.processID)
-      if enhancedUserInterface != nil {
-        traceDetail("\(name): enhanced user interface of \(label) off for the gesture")
-      }
+    // Once per flight, and kept off until it is over: turned back on between
+    // two of its gestures, it was on while AeroSpace put the window back into
+    // its tile after the first, and the application animated that, so that
+    // the window slid into place while the next gesture began.
+    if window is AXWindow, gesture.operation != .nativeMove,
+      suspendedUserInterface.withLock({ $0 == nil }),
+      let suspended = EnhancedUserInterface.suspend(processID: info.processID)
+    {
+      suspendedUserInterface.withLock { $0 = suspended }
+      traceDetail("\(name): enhanced user interface of \(label) off for the flight")
     }
 
     // The begin command may itself change the window (e.g. make it float in
@@ -376,7 +395,7 @@ final class WindowDriver: Sendable {
       startPointer: pointer,
       screen: Session.display(containing: CGPoint(x: startFrame.midX, y: startFrame.midY)),
       plan: FramePlan(gesture: gesture, startFrame: startFrame, startPointer: pointer),
-      lastApplied: startFrame, enhancedUserInterface: enhancedUserInterface)
+      lastApplied: startFrame)
   }
 
   private func finish() {
@@ -384,9 +403,18 @@ final class WindowDriver: Sendable {
     // The window's own answer; our last request only if it does not give one.
     let frame = session.window.frame ?? session.lastApplied
     Signals.emit(event(.end, gesture: session.gesture, info: session.info, frame: frame))
-    // After the end commands, as it was turned off before the begin ones.
-    session.enhancedUserInterface?.restore()
     observer(.session(nil))
+  }
+
+  private func finishFlight() {
+    // After the end commands of the flight's last gesture, as it was turned
+    // off before the begin ones of its first.
+    restoreUserInterface()
+    flight.withLock { $0 = nil }
+  }
+
+  private func restoreUserInterface() {
+    suspendedUserInterface.withLock { $0.take() }?.restore()
   }
 
   private func applyLatest() {

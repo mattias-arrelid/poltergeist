@@ -39,7 +39,7 @@ import Testing
     var tracker = GestureTracker()
     _ = step(&tracker, keys, button: true, moved: false)
     _ = step(&tracker, keys, button: true, moved: true)
-    #expect(step(&tracker, [], button: true, moved: false) == [])
+    #expect(step(&tracker, [], button: true, moved: false) == [.flightOver])
     #expect(step(&tracker, [], button: true, moved: true) == [.update])
     #expect(step(&tracker, [], button: false, moved: false) == [.end])
   }
@@ -109,7 +109,7 @@ import Testing
     _ = step(&tracker, keys, button: true, moved: true)
     _ = step(&tracker, keys, button: false, moved: false)
     // This time the keys are not held at the press.
-    #expect(step(&tracker, [], button: true, moved: false) == [])
+    #expect(step(&tracker, [], button: true, moved: false) == [.flightOver])
     #expect(step(&tracker, [], button: true, moved: true) == [])
   }
 

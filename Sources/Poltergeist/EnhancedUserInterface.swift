@@ -1,7 +1,7 @@
 import ApplicationServices
 
 /// An application's `AXEnhancedUserInterface`, turned off for the length of
-/// a gesture.
+/// a flight (see `GestureTracker`).
 ///
 /// Assistive software (VoiceOver, Grammarly, …) sets the attribute on an
 /// application to say that someone relies on Accessibility. Chromium and
@@ -20,7 +20,7 @@ struct EnhancedUserInterface: @unchecked Sendable {  // AXUIElement; stays on th
 
   /// Turns the attribute off for the process, if it is on.
   ///
-  /// - Returns: what to call `restore()` on when the gesture is over, or
+  /// - Returns: what to call `restore()` on when the flight is over, or
   ///   nil when the attribute was not on.
   static func suspend(processID: pid_t) -> Self? {
     guard let application = try? Permission.application(processID).get(),
