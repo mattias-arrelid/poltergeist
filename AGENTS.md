@@ -1,6 +1,6 @@
 # Poltergeist
 
-macOS 27+ menu bar app: modifier keys move and resize the window under the
+macOS 27.3+ menu bar app: modifier keys move and resize the window under the
 pointer, with any number of gestures that emit begin/end signals. `README.md`
 is kept short; `docs/reference.md` describes the behaviour. Its preferences
 and signal tables are a public interface, which `ReferenceDocTests` holds to
@@ -90,9 +90,8 @@ agent's configuration:
 - **The permission** is the one Poltergeist needs to move other apps'
   windows. The API behind it is Accessibility, and code, `tccutil` and
   comments about the API say so. What the user reads names the pane System
-  Settings shows, which macOS has renamed (`PermissionPane`, in Core):
-  Device Control and Data Access on 27.0 to 27.2, System & App Protection
-  Override from 27.3. Copy never sends the user to "Accessibility".
+  Settings shows, which macOS has renamed before (`PermissionPane`, in Core):
+  System & App Protection Override. Copy never sends the user to "Accessibility".
 - The UI calls `nativeMove` "macOS built-in move". Names and sentences the
   windows build from a gesture or the system's state (titles, summaries,
   captions, the inspector's values) live in `DisplayNames.swift`, out of the
@@ -110,10 +109,11 @@ agent's configuration:
   resizes within one gesture are one). While the permission is missing the
   icon carries the warning sign too, and the menu's first item opens
   Settings. The settings window comes up by itself only at launch, without
-  the permission, to say what is needed, and (macOS 27.3) at the second
+  the permission, to say what is needed, and at the second
   gesture refused on the same app that is not one of the chosen apps, once
   the gesture is over, once per app per launch (`ChosenAppsOffer`, in
-  Core). Every such refusal first asks macOS, which shows its own prompt
+  Core). The first one says so in a message on screen (`Notice`).
+  Every such refusal first asks macOS, which shows its own prompt
   for an app set to *Ask First*: nothing tells that app from one not
   chosen before the user answers. Any other refusal opens no window. `traceWarning()` is for what did not work and is not the user's to
   fix (an application that did not answer): kept and shown in orange, but
@@ -184,10 +184,9 @@ The code has to build with the Command Line Tools too:
 - `dev.py render <dir>` writes `settings-general.png`,
   `settings-gestures.png`, `settings-selected-later.png` (a gesture selected
   after the first layout, as a user does it),
-  `settings-permission-needed.png` (both tabs as without the permission;
-  on macOS 27.3 with how to add Poltergeist in the pane),
+  `settings-permission-needed.png` (both tabs as without the permission),
   `settings-chosen-apps.png` (allowed for chosen apps, after a gesture on
-  one that is not),
+  one that is not), `notice.png` (the message at the first such gesture),
   `inspector.png`, `inspector-empty.png`, `status-icons.png` (the menu
   bar icon, enlarged, without and with the warning sign) and
   `gesture-diagrams.png` (each kind of gesture's demo at moments through
@@ -233,8 +232,9 @@ import` in the one file that needs it.
 
 - Never make Accessibility calls about our own process off the main thread.
   For other apps an AX call is IPC; for our own pid it runs AppKit and SwiftUI
-  code in place, which traps off-main. `AXWindow.find` checks the window list
-  first (`WindowList.ownWindow`) and never touches AX for our own windows.
+  code in place, which traps off-main. The window server says whose
+  window it is before anything is asked (`WindowsUnderPointer.own`), and
+  `AXWindow.find` never touches AX for our own windows.
 - A window's `CGWindowID` comes from the private `_AXUIElementGetWindow`
   (declared in `Sources/AXPrivate`, in C, so that Swift calls it with the C
   calling convention), as in every other window manager; the public API has
@@ -242,8 +242,9 @@ import` in the one file that needs it.
 - Whether the permission is granted now is asked of tccd, with the private
   `TCCAccessCheckAuditToken` (`Permission.isGranted`), looked up at run time
   with `dlsym` and called through a `@convention(c)` type, so that the app
-  still starts if it is gone and falls back on `AXIsProcessTrusted()`. That
-  one answers from a cache in this process which System Settings refreshes
+  still starts if it is gone and falls back on the public check with every
+  application as its target. `AXIsProcessTrusted()` also says yes where only
+  some applications are allowed, and answers from a cache in this process which System Settings refreshes
   before tccd has written the change, and `tccutil reset` not at all: it
   said yes for a whole run in which every call was refused. The status is
   re-read when tccd posts the undocumented Darwin notification
@@ -253,28 +254,26 @@ import` in the one file that needs it.
   Posting events is asked of tccd too, as allowed by the Accessibility
   grant or by an entry of its own: the grant covers it (and Input
   Monitoring, which Poltergeist does not need: the key monitors work
-  without it, also under a grant for chosen apps on 27.3), and with no entry of its own tccd says no to the service while
+  without it, also under a grant for chosen apps), and with no entry of its own tccd says no to the service while
   `CGPreflight…Access()` rightly says yes. Those two answer from a cache in
   this process as well, and kept saying yes after the grant was revoked.
-- No other application is asked anything while the permission is missing
-  (`Permission.lastKnownGrant`, checked in `AXWindow.find`): one asked then
-  goes on refusing after the grant, until Poltergeist restarts.
-- From macOS 27.3 the permission can cover chosen apps only
-  (`PermissionGrant.chosenApps`, in Core): tccd then says no to the
-  permission, and Poltergeist is in the list, which on 27.3 has no switch.
-  Under that grant an application is asked nothing until
-  `AXIsProcessTrustedWithOptions` with a target (`Permission.mayControl`)
-  says it is one of them: asked, one not chosen refuses, or under *Ask
-  First* asks the user in mid-gesture. That check is current (measured:
-  an app chosen while Poltergeist ran was allowed at the next ask). The
-  hit-test is skipped: the system-wide element fails under that grant.
-- Beyond those two checks, make the Accessibility call and read its
-  `AXError` (`AccessibilityFailure`, in Core): the check is advisory, and
-  only the answer to the call is the last word.
-  `AXIsProcessTrusted()` is not asked at all, unless tccd cannot be: while
-  Poltergeist is not trusted, asking it adds Poltergeist to the list in
-  System Settings, switched off. A refused move or resize is logged once per
-  gesture, and the gesture goes on.
+- An application is asked only through `Permission.application(_:)`
+  (`rules.py`), which makes its element or says why it may not be asked:
+  - Nothing while the permission is missing (`Permission.lastKnownGrant`): an
+    application asked then goes on refusing after the grant, until
+    Poltergeist restarts.
+  - Under a grant for chosen apps (`PermissionGrant.chosenApps`, in Core:
+    tccd says no to the permission, and Poltergeist is in the list) only
+    one that `AXIsProcessTrustedWithOptions` with it as the target says is
+    chosen: one not chosen refuses, or under *Ask First* asks the user in
+    mid-gesture. That check is current. A process without a bundle
+    identifier cannot be chosen.
+- Beyond that gate, make the Accessibility call and read its `AXError`
+  (`AccessibilityFailure`, in Core): the check is advisory, and only the
+  answer to the call is the last word.
+  `AXIsProcessTrusted()` is not asked at all: while Poltergeist is not
+  trusted, asking it adds Poltergeist to the list in System Settings. A
+  refused move or resize is logged once per gesture, and the gesture goes on.
 - While a gesture runs on another app's window, that app's
   `AXEnhancedUserInterface` is off if it was on (`EnhancedUserInterface`),
   and back on after the end commands. Chromium and Electron apps draw frames
@@ -291,8 +290,8 @@ import` in the one file that needs it.
   is asked for again after that, unless a newer one came: it may be the
   gesture's last. The quiet holds up only its own gesture's updates.
 - The inspector asks no application about the window under the pointer
-  unless its **Ask its app** switch is on (off at every launch): it reads
-  the window list (`AXWindow.listed`). On macOS 27.3 every application
+  unless its **Ask its app** switch is on (off at every launch): it shows
+  what the window server says (`AXWindow.listed`). Every application
   asked shows in the menu bar as controlled by Poltergeist, and under a
   grant for chosen apps a hover would ask apps not chosen. Only a gesture
   asks, and only the window it acts on.
@@ -304,6 +303,10 @@ import` in the one file that needs it.
   report reads the frame back from the application, a round trip the
   gesture waits for, and one per update made moving a slow app's window
   crawl while the inspector was open.
+- The pointer's movement is listened for only while it can matter
+  (`GestureEngine.needsPointer`): with a gesture's keys held, during a press
+  of ours, or while the inspector is open. Keys and presses always are. The
+  first movement after the keys arrives in time, also for a quick drag.
 - The pointer is not tracked while the menu bar icon's menu is open:
   `GestureController.setSuspended` removes the event monitors when the menu
   opens and puts them back when it has closed. A global mouse-moved monitor
@@ -329,9 +332,19 @@ import` in the one file that needs it.
   `.beginOnSameWindow`, `WindowDriver` keeps the window). No lookup: by then
   the pointer can be outside the window, and right after a move a lookup can
   fail.
-- The window-list lookup matches the Accessibility window by `CGWindowID`,
-  not by frame. While a window moves, the window list and the app disagree
-  about its position for a moment.
+- The window under the pointer is the one a press there would reach, which
+  only the window server knows (`WindowServer`,
+  `NSWindow.windowNumber(at:belowWindowWithWindowNumber:)`): a window can
+  cover a point and let presses through, as overlays do, so it is not worked
+  out from the window list's frames. The same way under every kind of grant,
+  with the shield up or not. How far down to look is `WindowsUnderPointer`'s
+  (Core).
+- The Accessibility window is then matched by `CGWindowID`, not by frame.
+  While a window moves, the window server and the app disagree about its
+  position for a moment.
+- A gesture on a sheet acts on the window it belongs to. A sheet is a child
+  of that window, not one of the app's windows; it says it can be moved and
+  answers that it was, but only its window moves, and takes it along.
 - Press-and-hold gestures follow the keys during the press, as click-free
   ones do without one: another key is another gesture. The keys held when
   the press began only decide whether the press is ours at all (keys going
@@ -347,18 +360,20 @@ import` in the one file that needs it.
   screen. It is up while the keys of a press-and-hold gesture are held (the
   press can come at any moment) and while any gesture with a press runs. The
   press — real or virtual — lands on it. There is no event tap.
+- Under a grant for chosen apps the virtual press does not arrive,
+  posted to the HID system or to the session: it lands on our own shield,
+  and Poltergeist cannot be one of its own chosen apps. The gesture runs without it
+  (`WindowGesture.runnable`).
 - The virtual press is never posted while tccd says the permission is
   missing: posting an event then puts up macOS's "would like to control this
   Mac" dialog and adds Poltergeist to the list. The press waits, and is
   dropped when the window lookup is refused.
-- The virtual press is posted only once the window list confirms the shield
+- The virtual press is posted only once the window server confirms the shield
   is frontmost under the pointer, so it cannot click an app. It is tried at
   the gesture's begin, then on each tick (not on every event too: each try
-  reads the window list on the main thread); a wait of over 100 ms is logged
-  once, with whose window is in the way. The one window
-  looked past is VoiceOver's cursor overlay: above the shield, over every
-  screen, and transparent to presses. Only a VoiceOver window covering the
-  whole shield window counts as that; its caption panel and menus do not.
+  asks the window server on the main thread); a wait of over 100 ms is logged
+  once, with whose window is in the way. VoiceOver needs no exception: its
+  overlay lets presses through, and over its caption panel the press waits.
   The release is always posted. A virtual press is only for a gesture that
   has a window: when the driver finds none, it says so
   (`WindowDriver.Event.noWindow`), and the engine drops the press, posted or
@@ -376,8 +391,6 @@ import` in the one file that needs it.
 - A press that landed on the shield is seen out by the shield: it stays up
   until the release, also when the gesture is over (keys released first, or
   a real press that took over from the virtual one and found no gesture).
-- With the shield up the pointer is over our own window, so `AXWindow.find`
-  looks through it and uses the window list instead of the AX hit-test.
 - While the shield is up a 60 Hz `tick()` also drives the gesture, because
   which mouse events an inactive app's window receives is not dependable. It
   acts on the keys of the last event; when the system has reported no keys
@@ -413,16 +426,13 @@ import` in the one file that needs it.
   gesture controller's `tick()` may consult both.
 - The app needs a main menu even though it is never shown: ⌘Q, ⌘W, ⌘, and
   copy/paste in text fields are its key equivalents.
-- Never ask macOS for the permission at launch. The settings button puts
-  one thing on screen per click: while Poltergeist is not in the list
-  (`Permission.isListed`, from tccd) and macOS shows a dialog
-  (27.0 to 27.2), it asks; where asking shows nothing (27.3), one click asks
-  and opens the pane; once Poltergeist is in the list, switched on or off,
-  macOS shows no dialog, and the button opens the pane (`PermissionStep`,
-  in Core).
+- Never ask macOS for the permission at launch. macOS shows no dialog for it.
+  While Poltergeist is not in the list (`Permission.isListed`, from tccd) the
+  settings button asks and opens the pane: asking is what puts Poltergeist
+  under + ▸ Recently Requested. Once in the list, it only opens the pane
+  (`PermissionStep`, in Core).
 - Everything the app asks macOS about the permission is in
-  `Permission.swift` (`rules.py`); what differs between macOS versions is
-  decided in Core (`PermissionPane`).
+  `Permission.swift` (`rules.py`).
 - With `showInDock`, the app is `.regular` only while one of its windows is
   open. Report "open" before bringing the window forward. Switched off with
   a window open, it stays `.regular` until the last one closes: becoming an
@@ -523,4 +533,6 @@ a window on every moved or resized notification unless it believes the window
 is being dragged: `NSEvent.pressedMouseButtons == 1` and the window natively
 focused. It lets go of the window until a global `leftMouseUp`. Any change of
 position counts as a move, so live re-tiling during a resize only works from
-the bottom-right corner.
+the bottom-right corner. While an app has a sheet
+open, the sheet is its focused window, so AeroSpace puts the window back
+after any drag, by its title bar too.
