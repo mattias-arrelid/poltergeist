@@ -16,10 +16,10 @@ extension PermissionGrant: AtomicRepresentable {}
 /// What to do with the answers is decided in Core (`PermissionPane`,
 /// `PermissionStep`); the windows word it (`DisplayNames.swift`).
 enum Permission {
-  /// Whether the permission is granted. For telling the user, never for
-  /// deciding whether to make an Accessibility call: from macOS 27.3 the
-  /// permission can cover some applications and not others, and only the
-  /// call's own answer says which (`AccessibilityFailure`).
+  /// Whether the permission is granted for every application. For telling
+  /// the user; whether one application may be asked is `application(_:)`'s
+  /// to say, and the last word is the answer to the call itself
+  /// (`AccessibilityFailure`).
   ///
   /// Asked of tccd, which keeps the permissions. `AXIsProcessTrusted()`
   /// answers from a cache in this process, refreshed only when System
@@ -27,12 +27,14 @@ enum Permission {
   /// change: after `tccutil reset` it said yes for the rest of the run while
   /// every call was refused. And it is not only a question: asked while
   /// Poltergeist is not trusted, it registers the attempt, and macOS adds
-  /// Poltergeist to the list, switched off (`_hasAuthorizationForControlComputer`
-  /// calls `__AXRegisterControlComputerAccess`; seen on macOS 27.2.1, where
-  /// copying the settings put a removed Poltergeist back in the list). It is
-  /// used only if tccd cannot be asked.
+  /// Poltergeist to the list (`_hasAuthorizationForControlComputer` calls
+  /// `__AXRegisterControlComputerAccess`; seen on macOS 27.2.1, where
+  /// copying the settings put a removed Poltergeist back in the list). And
+  /// it also says yes where only some applications are allowed
+  /// (`AXUIElement.h`, 27.3). Only if tccd cannot be asked is the public
+  /// check used, with every application as its target.
   static var isGranted: Bool {
-    tccAllows(accessibilityService) ?? AXIsProcessTrusted()
+    tccAllows(accessibilityService) ?? targetAllApplications.map(isTrusted(target:)) ?? false
   }
 
   /// How far the permission goes: for every application, for the ones the
@@ -48,10 +50,23 @@ enum Permission {
 
   /// `grant` as last read, for any thread: whether other applications
   /// may be asked anything at all, and whether each must be checked first
-  /// (`AXWindow.find`). Kept by `SystemStatus`,
-  /// which reads it again whenever tccd says a permission changed, and read
-  /// afresh at every gesture's begin (`WindowDriver`), so that a missed
-  /// announcement costs at most the inspector's view of one window.
+  /// (`application(_:)`). Read again (`refresh()`) whenever tccd says a
+  /// permission changed (`SystemStatus`), and at every gesture's begin
+  /// (`WindowDriver`), so that a missed announcement costs at most the
+  /// inspector's view of one window.
+  static let lastKnownGrant = Atomic<PermissionGrant>(grant)
+
+  /// Reads the grant again, for everyone.
+  @discardableResult
+  static func refresh() -> PermissionGrant {
+    let grant = grant
+    lastKnownGrant.store(grant, ordering: .relaxed)
+    return grant
+  }
+
+  /// The application element of another process, the start of everything
+  /// asked of it; or why it may not be asked. The one way in: `rules.py`
+  /// keeps every other file from making one.
   ///
   /// No application is asked while tccd says no, because an application
   /// asked then goes on refusing: granted while Poltergeist ran, every
@@ -61,25 +76,35 @@ enum Permission {
   /// what HIServices remembers about callers, did not help (measured on macOS
   /// 27.2.1). Asked only after the grant, they answer (as Rectangle and
   /// AeroSpace, which wait for the grant, find). The other way round, after a
-  /// revoke some applications went on answering; Poltergeist now stops asking.
+  /// revoke some applications went on answering; Poltergeist stops asking.
   ///
-  /// Under a grant for chosen apps, an application is asked only once
-  /// `mayControl` says it is one of them: one not chosen refuses, or under
-  /// *Ask First* asks the user in mid-gesture.
-  static let lastKnownGrant = Atomic<PermissionGrant>(grant)
+  /// Under a grant for chosen apps, an application is asked only if it is
+  /// one of them: one not chosen refuses, or under *Ask First* asks the user
+  /// in mid-gesture.
+  static func application(_ processID: pid_t) -> Result<AXUIElement, AccessibilityFailure> {
+    switch lastKnownGrant.load(ordering: .relaxed) {
+    case .none: return .failure(.withoutPermission)
+    case .all: return .success(AXUIElementCreateApplication(processID))
+    case .chosenApps:
+      // One without a bundle identifier cannot be asked about, nor chosen.
+      guard
+        let bundleIdentifier = NSRunningApplication(processIdentifier: processID)?
+          .bundleIdentifier, isTrusted(target: bundleIdentifier as CFString)
+      else { return .failure(.notChosen) }
+      return .success(AXUIElementCreateApplication(processID))
+    }
+  }
 
   /// Whether Poltergeist may control the application with
-  /// `bundleIdentifier`, because it may control every application or (macOS
-  /// 27.3) the user chose this one: `AXIsProcessTrustedWithOptions` with
-  /// `kAXTrustedCheckOptionTargetBundleIdentifier`, which is current (an app
-  /// added in System Settings while Poltergeist ran was allowed at the next
-  /// ask, 26C62). Before 27.3 there is no such check, and no grant for some
-  /// apps only: the answer is the permission's, the same for every
-  /// application. Asked only while Poltergeist is in the list: asked
-  /// otherwise, the trust checks add it there.
+  /// `bundleIdentifier`: it may control every one, or the user chose this
+  /// one. macOS's answer is current (an app added in System Settings while
+  /// Poltergeist ran was allowed at the next ask, 26C62).
   static func mayControl(_ bundleIdentifier: String) -> Bool {
-    isTrusted(target: bundleIdentifier as CFString)
-      ?? (lastKnownGrant.load(ordering: .relaxed) == .all)
+    switch lastKnownGrant.load(ordering: .relaxed) {
+    case .all: true
+    case .none: false
+    case .chosenApps: isTrusted(target: bundleIdentifier as CFString)
+    }
   }
 
   /// Whether macOS lets Poltergeist post events, as the virtual press does.
@@ -135,13 +160,13 @@ enum Permission {
     ]
   }
 
-  /// What `AXIsProcessTrustedWithOptions` says with a target (macOS 27.3):
+  /// What `AXIsProcessTrustedWithOptions` says with a target:
   /// for every application, and for each running one with a window of its
   /// own. Asked only while Poltergeist is in the list: asked otherwise, the
   /// trust checks add it there (see `isGranted`), and a report must not
   /// change what it reports. The answers are current (docs/permissions.md).
   private static var targetReport: [String] {
-    let label = "AXIsProcessTrustedWithOptions with a target (27.3)"
+    let label = "AXIsProcessTrustedWithOptions with a target"
     guard let allApplications = targetAllApplications else { return ["\(label): not available"] }
     guard isListed == true else { return ["\(label): not asked, Poltergeist is not in the list"] }
     let applications = NSWorkspace.shared.runningApplications
@@ -150,14 +175,14 @@ enum Permission {
         application.bundleIdentifier.map { (application.localizedName ?? $0, $0) }
       }
       .sorted { $0.0 < $1.0 }
-    let allowed = applications.filter { isTrusted(target: $0.1 as CFString) == true }
-    let refused = applications.filter { isTrusted(target: $0.1 as CFString) != true }
+    let allowed = applications.filter { isTrusted(target: $0.1 as CFString) }
+    let refused = applications.filter { !isTrusted(target: $0.1 as CFString) }
     func names(_ list: [(String, String)]) -> String {
       list.isEmpty ? "none" : list.map(\.0).joined(separator: ", ")
     }
     return [
       "\(label), all applications: "
-        + (isTrusted(target: allApplications) == true ? "yes" : "no"),
+        + (isTrusted(target: allApplications) ? "yes" : "no"),
       "\(label), allowed: \(names(allowed))",
       "\(label), not allowed: \(names(refused))",
     ]
@@ -179,17 +204,17 @@ enum Permission {
   }
 
   /// `AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier`
-  /// set to `target`, without the prompt; `nil` before macOS 27.3.
-  private static func isTrusted(target: CFString) -> Bool? {
-    guard let key = targetOption else { return nil }
+  /// set to `target`, without the prompt. Asked only while Poltergeist is in
+  /// the list: asked otherwise, the trust checks add it there.
+  private static func isTrusted(target: CFString) -> Bool {
+    guard let key = targetOption else { return false }
     return AXIsProcessTrustedWithOptions([key: target] as CFDictionary)
   }
 
   /// `kAXTrustedCheckOptionTargetBundleIdentifier` and
-  /// `kAXTrustedCheckTargetAllApplications`, new in macOS 27.3. Looked up at
-  /// run time, by name, so that the app still builds with SDKs that do not
-  /// declare them (the CodeQL job builds with Xcode 26) and runs where they
-  /// are not; the header says to use the constant, not its value.
+  /// `kAXTrustedCheckTargetAllApplications`. Looked up at run time, by name,
+  /// only because the CodeQL job builds with Xcode 26, whose SDK does not
+  /// declare them; with that job on Xcode 27, use the constants.
   ///
   /// `nonisolated(unsafe)`: constant strings, which Swift does not know are
   /// safe to share.

@@ -36,6 +36,11 @@ CAUGHT = [
     (APP, '@_silgen_name("_AXUIElementGetWindow")', "no-silgen-name"),
     (APP, "let trusted = AXIsProcessTrusted()", "permission-in-one-place"),
     (APP, "CGPreflightPostEventAccess()", "permission-in-one-place"),
+    (
+        APP,
+        "let application = AXUIElementCreateApplication(pid)",
+        "applications-asked-in-one-place",
+    ),
     (APP, "if error.rawValue == -25208 {", "ax-error-by-name"),
     (APP, 'trace("could not create a virtual mouse event")', "pointer-not-mouse"),
     (APP, 'Text("Move the cursor")', "pointer-not-mouse"),

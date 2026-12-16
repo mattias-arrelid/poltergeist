@@ -78,19 +78,14 @@ final class SettingsViewState {
       withAnimation(.easeOut(duration: 0.4)) { flashing = [] }
     }
   }
+}
 
-  /// Whether macOS has been asked for the permission during this launch.
-  var hasRequestedAccess = false
+/// Leads to the permission in System Settings; on both tabs.
+struct PermissionButton: View {
+  let status: SystemStatus
 
-  /// What the permission button does next.
-  func permissionStep(isGranted: Bool, isListed: Bool?) -> PermissionStep {
-    PermissionStep.next(
-      isGranted: isGranted, isListed: isListed, hasAsked: hasRequestedAccess)
-  }
-
-  func perform(_ step: PermissionStep) {
-    if step != .openSettings { hasRequestedAccess = true }
-    Permission.perform(step)
+  var body: some View {
+    Button("Open System Settings") { status.openPermission() }
   }
 }
 
@@ -211,10 +206,7 @@ struct GeneralSettingsView: View {
     LabeledContent {
       // Always present: the row keeps its height, and once access is granted
       // it stays a shortcut to the right place in System Settings.
-      let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
-      Button("Open System Settings") {
-        state.perform(step)
-      }
+      PermissionButton(status: status)
     } label: {
       switch status.grant {
       case .all:

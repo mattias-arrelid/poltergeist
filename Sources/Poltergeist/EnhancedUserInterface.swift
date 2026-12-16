@@ -23,8 +23,9 @@ struct EnhancedUserInterface: @unchecked Sendable {  // AXUIElement; stays on th
   /// - Returns: what to call `restore()` on when the gesture is over, or
   ///   nil when the attribute was not on.
   static func suspend(processID: pid_t) -> Self? {
-    let application = AXUIElementCreateApplication(processID)
-    guard isOn(application) == true else { return nil }
+    guard let application = try? Permission.application(processID).get(),
+      isOn(application) == true
+    else { return nil }
     // Electron applies the change and answers "not implemented"
     // (`AXError.notImplemented`)
     // all the same. Go by what the application reads afterwards, not by

@@ -3,10 +3,9 @@
 /// Core imports no Accessibility, so the app makes one of these from an
 /// `AXError` (`AccessibilityFailure.init?(_:)` in `AXWindow.swift`).
 ///
-/// The app makes the call and reads the answer rather than asking first
-/// whether it may (`AXIsProcessTrusted`): from macOS 27.3 a user can let an
-/// app control some applications and not others, and only the answer to the
-/// call itself says which this one is.
+/// The app checks first whether it may ask an application at all
+/// (`Permission.application(_:)`, in the app), and then reads the answer to
+/// the call: the check is advisory, and each application decides for itself.
 public enum AccessibilityFailure: Error, Equatable, Sendable {
   /// macOS did not let Poltergeist ask (`kAXErrorAPIDisabled`): the
   /// permission is not granted, or not for this application.
@@ -15,7 +14,7 @@ public enum AccessibilityFailure: Error, Equatable, Sendable {
   /// and an application asked then goes on refusing after it is granted.
   /// No `AXError` behind it.
   case withoutPermission
-  /// Nothing was asked: on macOS 27.3, under a grant for chosen apps, the
+  /// Nothing was asked: under a grant for chosen apps, the
   /// application is not one of them. No `AXError` behind it: asked, it
   /// would refuse (`notPermitted`), or under *Ask First* ask the user in
   /// mid-gesture.

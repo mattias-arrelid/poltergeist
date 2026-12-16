@@ -80,6 +80,14 @@ RULES = (
         exempt=("Sources/Poltergeist/Permission.swift",),
     ),
     Rule(
+        "applications-asked-in-one-place",
+        re.compile(r"\b(?:AXUIElementCreateApplication|AXObserverCreate)\b"),
+        "Sources/",
+        "ask other applications through Permission.application(_:), which asks "
+        "none that Poltergeist may not control",
+        exempt=("Sources/Poltergeist/Permission.swift",),
+    ),
+    Rule(
         "ax-error-by-name",
         re.compile(_AX_ERROR_NUMBER),
         "Sources/",
