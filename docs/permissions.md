@@ -118,21 +118,40 @@ source is named.
 
 **What does not work under Choose Apps**
 
-- The virtual press. The window server goes by the application an event would
-  land on, and makes no exception for the one that posted it: it logged
-  `EventQuarantine: drop at cpx-legacy type 1 src=54852 target=54852` (type 1
-  is a left press, both numbers Poltergeist), right after tccd said no to
-  `kTCCServicePostEventPerTarget`. See it with `/usr/bin/log show --info
-  --debug --predicate 'category == "EventQuarantine"'`. SkyLight's
-  disassembly agrees: `WSEventQuarantineDecideDelivery` asks about the
-  receiving connection, and has no case for the sender's own.
-  The virtual press lands on our own click shield, and System Settings does not
-  offer Poltergeist as one of its own chosen apps, so macOS drops the press.
-  Posted to the HID system or to the session (`.cgSessionEventTap`) makes no
-  difference here: posted to the session, the press never came back and
-  `NSEvent.pressedMouseButtons` stayed 0, while the release, posted as the
-  shield went down over TextEdit, which was chosen, did arrive. Peka's
-  clicks, on chosen apps, land when posted to the session and only then.
+- The virtual press, by any posting path. For AeroSpace it must set the
+  session's global button state, which is `NSEvent.pressedMouseButtons`; only a
+  press admitted at the HID tap does that. A grant for chosen apps cannot post
+  there. The reason is in SkyLight's `WSEventQuarantine`, read from its
+  disassembly and confirmed in the log (`/usr/bin/log show --info --debug
+  --predicate 'category == "EventQuarantine"'`):
+  - `WSAuditTokenGetPostEventsPermissionLevel` grades the *sender*: 4
+    unlimited, 2 `kTCCServicePostEvent` (the whole grant), 1
+    `kTCCServicePostEventPerTarget`, 0 none. tccd composes a level-1 grant for
+    an app from its Accessibility one (`kTCCServiceAccessibilityPerTarget ->
+    kTCCServicePostEventPerTarget` in the log), so under Choose Apps Poltergeist
+    is level 1 for each chosen app and 0 for the rest.
+  - Admission at the HID tap (`WSEventQuarantineBackstop`, `…DecideAdmission`,
+    reached from `CGXPostEventByConnection` and the tap paths) checks the
+    sender with no target, so a level-1 sender is refused outright:
+    `EventQuarantine: reject a post at the HID tap or the connection location …
+    from pid <ours>`. Without the HID tap the global button state never changes,
+    and `NSEvent.pressedMouseButtons` stays 0.
+  - Delivery to one connection (`WSEventQuarantineDecideDelivery`, the
+    cpx-legacy path) does take a target — the app the press lands on, by
+    hit-test — and allows level 1 only if that app is chosen. Our press lands on
+    our own click shield, which is Poltergeist, and Poltergeist cannot be one of
+    its own chosen apps, so it is dropped:
+    `EventQuarantine: drop at cpx-legacy type 1 src=<ours> target=<ours>` (type
+    1 is a left press). Removing the shield so the press lands on the chosen
+    target app does not help: that is the HID-tap path, refused at admission
+    above.
+  So the two are mutually exclusive: the global state AeroSpace reads needs the
+  HID tap, the HID tap needs the whole grant. Posting to one connection
+  (`postToPid`) would be admitted for a chosen target but changes neither
+  `NSEvent.pressedMouseButtons` nor `CGEventSource.buttonState`. The release,
+  posted as the shield goes down over the chosen app, is delivered (level 1 to a
+  chosen target). Peka's clicks, which land on chosen apps, go through for the
+  same reason.
 - `CGEvent.postToPid` is no way round: it changes neither
   `NSEvent.pressedMouseButtons`, which is all AeroSpace goes by, nor
   `CGEventSource.buttonState`. Without the press AeroSpace puts a tiled
