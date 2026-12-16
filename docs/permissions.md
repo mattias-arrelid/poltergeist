@@ -118,8 +118,15 @@ source is named.
 
 **What does not work under Choose Apps**
 
-- The virtual press. It seems macOS goes by the application an event would
-  land on (inferred from what follows). The virtual press lands on our own click shield, and System Settings does not
+- The virtual press. The window server goes by the application an event would
+  land on, and makes no exception for the one that posted it: it logged
+  `EventQuarantine: drop at cpx-legacy type 1 src=54852 target=54852` (type 1
+  is a left press, both numbers Poltergeist), right after tccd said no to
+  `kTCCServicePostEventPerTarget`. See it with `/usr/bin/log show --info
+  --debug --predicate 'category == "EventQuarantine"'`. SkyLight's
+  disassembly agrees: `WSEventQuarantineDecideDelivery` asks about the
+  receiving connection, and has no case for the sender's own.
+  The virtual press lands on our own click shield, and System Settings does not
   offer Poltergeist as one of its own chosen apps, so macOS drops the press.
   Posted to the HID system or to the session (`.cgSessionEventTap`) makes no
   difference here: posted to the session, the press never came back and
@@ -134,9 +141,9 @@ source is named.
   `cannotComplete` (TypeWhisper). An application's own element answers.
 - What a helper process draws in an application's window: a hit-test in
   TextEdit's Save dialog (Open and Save Panel Service) was refused,
-  `apiDisabled`, with TextEdit chosen. The dialog is now found among the children
-  of TextEdit's own windows, which works with every app allowed. Windows that belong to a helper process
-  altogether (Teams; peka) cannot be reached.
+  `apiDisabled`, with TextEdit chosen. The dialog is now found among the
+  children of TextEdit's own windows, which works with every app allowed.
+  Windows that belong to a helper process altogether (Teams; peka) cannot be reached.
 - Event taps: one at the session is refused, and a listen-only one at the
   annotated session hears only chosen apps (peka).
 - `NSEvent` global monitors do work, keys included, with Input Monitoring off.
