@@ -3,7 +3,8 @@
 What Poltergeist can ask macOS about the permission, how current each answer
 is, and what the app does with it. Measured in December 2026 on macOS 27.2.1,
 from the app, small probes and HIServices' disassembly, and on 27.3 (26C62),
-from the app. What 27.3 changed has a section of its own below.
+from the app. Poltergeist requires 27.3; what it changed has a section of its
+own below. What peka (`../peka`, the sibling app) measured on 27.3 is marked so.
 
 ## Who answers, and how current it is
 
@@ -11,11 +12,11 @@ from the app. What 27.3 changed has a section of its own below.
 | --- | --- | --- |
 | tccd, `TCCAccessCheckAuditToken` (private) | Asks tccd every time, about 5 ms; exact | Whether the permission is granted (`Permission.isGranted`): the windows, and whether other applications may be asked at all |
 | tccd, `TCCAccessPreflightWithAuditToken` (private) | Every time; follows an entry added or removed at once | Whether Poltergeist is in the list in System Settings, switched on or off (`Permission.isListed`): what the permission button does |
-| `AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier` (public, macOS 27.3) | Current: an app chosen in System Settings while Poltergeist ran was allowed at the next ask (26C62) | Under a grant for chosen apps, whether an application may be asked (`Permission.mayControl`); asked only while Poltergeist is in the list |
+| `AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier` (public, macOS 27.3) | Current: an app chosen in System Settings while Poltergeist ran was allowed at the next ask (26C62) | Under a grant for chosen apps, whether an application may be asked (`Permission.application(_:)`); asked only while Poltergeist is in the list |
 | tccd, `TCCAccessPreflight` (private) | Keeps its first answer through the run | Nothing |
 | `com.apple.tcc.access.changed` (Darwin notification) | Posted by tccd 5–10 ms *after* it writes a change, any app's, any service's | When to read tccd again (`SystemStatus`) |
 | `com.apple.accessibility.api` (distributed notification) | Posted by System Settings about 7 ms *before* tccd writes the change | Nothing: it comes too early |
-| `AXIsProcessTrusted()` | A cache in the process, emptied by `com.apple.accessibility.api` and filled again by the next call; never emptied by `tccutil reset`. Asked while Poltergeist is not trusted, it adds Poltergeist to the list, switched off | Nothing, but a fallback if tccd's functions are gone |
+| `AXIsProcessTrusted()` | A cache in the process, emptied by `com.apple.accessibility.api` and filled again by the next call; never emptied by `tccutil reset`. Asked while Poltergeist is not trusted, it adds Poltergeist to the list, switched off | Nothing: from 27.3 it also says yes where only some applications are allowed (`AXUIElement.h`). If tccd's functions are gone, the check with every application as its target stands in |
 | `CGPreflightPostEventAccess()`, `CGPreflightListenEventAccess()` | A cache in the process, refreshed at moments of its own | The report only, and a fallback |
 | The application whose window is asked about | Keeps a refusal: see below | The answer to every Accessibility call |
 
@@ -96,42 +97,61 @@ source is named.
 | `AXIsProcessTrustedWithOptions`, target all applications | not asked | no | yes |
 | The same, target one application | not asked | yes for *Always*; no for *Ask First* until approved, and for an app not chosen | yes |
 
-- Going by tccd's yes or no alone, nothing works under Choose Apps. On 27.3,
-  listed and refused is a grant for chosen apps (`PermissionGrant`); before
-  27.3 it is an entry switched off.
+- Going by tccd's yes or no alone, nothing works under Choose Apps. Listed
+  and refused is a grant for chosen apps (`PermissionGrant`).
 - The target options, `kAXTrustedCheckOptionTargetBundleIdentifier` and
   `kAXTrustedCheckTargetAllApplications`, are public and new in 27.3.
-  Poltergeist looks them up at run time, so it builds with older SDKs. Before
-  27.3 the permission's own answer stands in (`Permission.mayControl`).
+  Poltergeist looks them up at run time, only because the CodeQL job builds
+  with an older SDK.
 - **An *Ask First* app cannot be told from one not chosen** before the user
   answers. The target check says no to both, and tccd answers alike for
   every app, also with the app's audit token as `kTCCIndirectObjectAuditToken`.
 - The target check with the prompt option answers false at once. For an *Ask
   First* app it brings up macOS's "Allow … to temporarily control …?"; after
   **Allow Until Tomorrow** gestures work, with no restart. For an app not
-  chosen it shows nothing.
+  chosen it shows nothing. Asked again 10 s after its prompt was closed,
+  macOS shows nothing either (`why=declinedRecently` in its log; peka); for
+  how long is not known.
+- Both kinds of grant, and going from one to the other by way of none, take
+  effect in a running Poltergeist, with `com.apple.tcc.access.changed` each
+  time.
 
 **What does not work under Choose Apps**
 
-- Posted events whose target is Poltergeist itself. The virtual press lands
-  on our own click shield, and System Settings does not offer Poltergeist as
-  one of its own chosen apps, so macOS drops the press.
+- The virtual press. It seems macOS goes by the application an event would
+  land on (inferred from what follows). The virtual press lands on our own click shield, and System Settings does not
+  offer Poltergeist as one of its own chosen apps, so macOS drops the press.
+  Posted to the HID system or to the session (`.cgSessionEventTap`) makes no
+  difference here: posted to the session, the press never came back and
+  `NSEvent.pressedMouseButtons` stayed 0, while the release, posted as the
+  shield went down over TextEdit, which was chosen, did arrive. Peka's
+  clicks, on chosen apps, land when posted to the session and only then.
 - `CGEvent.postToPid` is no way round: it changes neither
   `NSEvent.pressedMouseButtons`, which is all AeroSpace goes by, nor
   `CGEventSource.buttonState`. Without the press AeroSpace puts a tiled
   window back once the pointer stops.
 - The Accessibility hit-test: the system-wide element fails with
   `cannotComplete` (TypeWhisper). An application's own element answers.
+- What a helper process draws in an application's window: a hit-test in
+  TextEdit's Save dialog (Open and Save Panel Service) was refused,
+  `apiDisabled`, with TextEdit chosen. The dialog is now found among the children
+  of TextEdit's own windows, which works with every app allowed. Windows that belong to a helper process
+  altogether (Teams; peka) cannot be reached.
+- Event taps: one at the session is refused, and a listen-only one at the
+  annotated session hears only chosen apps (peka).
 - `NSEvent` global monitors do work, keys included, with Input Monitoring off.
+  Modifier changes come from every app, chosen or not, also under Secure Input
+  (peka).
 
 **The menu bar** lists every app Poltergeist controlled, and when. Each
 application *asked* counts, not only each window moved: the inspector, asking
 about whatever was under the pointer, listed everything the pointer passed.
 
-**Not measured:** whether `com.apple.tcc.access.changed` comes for a change
-to the chosen apps (the 2 s poll covers an open window, and every gesture
-asks afresh); whether Choose Apps can become the whole override without
-removing Poltergeist from the list first; whether `tccutil reset
+**Not measured:** whether `com.apple.tcc.access.changed` comes when an app is
+added to or removed from the chosen ones (every gesture asks afresh);
+whether Choose Apps can become the whole override without
+removing Poltergeist from the list first; whether a gesture on a Save dialog
+works under Choose Apps since it is found that way; whether `tccutil reset
 Accessibility` also clears an entry of PostEvent's own.
 
 ## What Poltergeist does
@@ -140,24 +160,26 @@ Accessibility` also clears an entry of PostEvent's own.
   again on every `com.apple.tcc.access.changed`, and every 2 s while a window
   is open in case that undocumented notification does not come.
 - No other application is asked anything while tccd says the permission is
-  missing (`Permission.lastKnownGrant`, checked in `AXWindow.find`). A
+  missing (`Permission.lastKnownGrant`, checked in `Permission.application(_:)`,
+  the one way to an application's element). A
   gesture's begin asks tccd afresh; the inspector's probe goes by the last
   answer. Such a gesture is logged as "… was not asked because Poltergeist
   does not have the permission", with no `AXError`, since none was asked.
   Otherwise the call is made, its `AXError` decides, and the log names it
   (`AXError.cannotComplete, -25204`).
 - Under a grant for chosen apps:
-  - each application is checked first (`Permission.mayControl`), and one that
+  - each application is checked first (`Permission.application(_:)`), and one that
     may not be controlled is not asked ("… is not one of the apps Poltergeist
-    may control"); the hit-test is skipped;
+    may control");
   - once such a gesture is over, macOS is asked with the prompt option, which
-    is what brings up its prompt for an *Ask First* app. At the second refusal
-    on the same app, once per launch, settings opens too (`ChosenAppsOffer`);
+    is what brings up its prompt for an *Ask First* app. The first refusal on
+    an app also shows a message on screen, and at the second, once per
+    launch, settings opens too (`ChosenAppsOffer`);
   - a gesture with a virtual press runs without it (`WindowGesture.runnable`),
     and its row in settings says what that costs;
   - settings and the inspector show it as a state of its own, in orange.
-- The inspector reads the window list and asks no application, unless its
-  **Ask its app** switch is on.
+- The inspector shows what the window server says and asks no
+  application, unless its **Ask its app** switch is on.
 - *Virtual press* (posting events) is allowed when tccd allows the
   permission or the service's own entry (`Permission.mayPostEvents`).
   Input Monitoring is not needed, and only reported: the key monitors work
