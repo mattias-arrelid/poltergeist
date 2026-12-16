@@ -49,7 +49,7 @@ import Testing
     #expect(session.hold([.fn, .control]) == [])
     #expect(session.feed(.pointerMoved) == [.begin(Self.plainMove, onSameWindow: false)])
     #expect(session.feed(.pointerMoved) == [.update])
-    #expect(session.hold([]) == [.end])
+    #expect(session.hold([]) == [.end, .flightOver])
     #expect(!session.engine.isShieldUp)
   }
 
@@ -67,7 +67,7 @@ import Testing
     // The system now reports a press — ours. The move just carries on.
     #expect(session.feed(.pointerMoved) == [.update])
     #expect(session.feed(.tick(pointerMoved: true)) == [.update])
-    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
     #expect(session.engine.press.virtual == .none)
   }
 
@@ -85,7 +85,7 @@ import Testing
     session.shieldCatches = true
     #expect(session.feed(.pointerMoved) == [.update])
     #expect(session.engine.press.virtual == .none)
-    #expect(session.hold([]) == [.end, .lowerShield])
+    #expect(session.hold([]) == [.end, .flightOver, .lowerShield])
   }
 
   @Test func aVirtualPressAlreadyPostedIsReleasedWhenThereIsNoWindow() {
@@ -94,7 +94,7 @@ import Testing
     _ = session.feed(.pointerMoved)
     #expect(session.engine.press.virtual == .down)
     #expect(session.engine.foundNoWindow(run: session.engine.run) == [.endVirtualPress(.release)])
-    #expect(session.hold([]) == [.end, .lowerShield])
+    #expect(session.hold([]) == [.end, .flightOver, .lowerShield])
   }
 
   /// The keys came up before the driver said it found no window: the
@@ -103,7 +103,7 @@ import Testing
     var session = Session(gestures: [Self.move])
     _ = session.hold(Self.keys)
     _ = session.feed(.pointerMoved)
-    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
     #expect(session.engine.foundNoWindow(run: session.engine.run) == [])
   }
 
@@ -173,7 +173,7 @@ import Testing
     session.shieldCatches = false
     _ = session.hold(Self.keys)
     _ = session.feed(.pointerMoved)
-    #expect(session.hold([]) == [.endVirtualPress(.neverStarted), .end, .lowerShield])
+    #expect(session.hold([]) == [.endVirtualPress(.neverStarted), .end, .flightOver, .lowerShield])
   }
 
   // MARK: Press and hold
@@ -205,7 +205,7 @@ import Testing
     _ = session.feed(.press)
     _ = session.feed(.pointerDragged)
     // Keys up, still pressing: the gesture ends, the shield stays.
-    #expect(session.hold([]) == [.end])
+    #expect(session.hold([]) == [.end, .flightOver])
     #expect(session.engine.isShieldUp)
     session.realPress = false
     #expect(session.feed(.release) == [.lowerShield])
@@ -220,7 +220,7 @@ import Testing
     session.realPress = true
     _ = session.feed(.press)
     #expect(session.feed(.pointerDragged) == [.begin(Self.resize, onSameWindow: false)])
-    #expect(session.hold([]) == [.end])
+    #expect(session.hold([]) == [.end, .flightOver])
     #expect(session.feed(.pointerDragged) == [])
     session.realPress = false
     #expect(session.feed(.release) == [.lowerShield])
@@ -281,7 +281,7 @@ import Testing
     _ = session.feed(.virtualPress)
     #expect(session.feed(.pointerMoved) == [.update])
     // Released properly at the end: the system is not left with a press.
-    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
   }
 
   @Test func aRealClickEndsAVirtualPressGestureThatHasNoPressSibling() {
@@ -329,7 +329,12 @@ import Testing
       session.feed(.pointerMoved) == [.tryVirtualPress, .begin(Self.move, onSameWindow: true)])
     // The shield was up throughout.
     #expect(session.engine.isShieldUp)
-    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .lowerShield])
+    // The flight is over only now, once: what is set up for its window (the
+    // application's enhanced user interface off) lasts from its first
+    // gesture to its last. Restored in between, the application animated
+    // AeroSpace putting the window back after one gesture, while the next
+    // one began.
+    #expect(session.hold([]) == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
   }
 
   // MARK: Native move
@@ -341,7 +346,7 @@ import Testing
     #expect(session.feed(.press) == [])
     #expect(session.feed(.pointerDragged) == [.begin(Self.native, onSameWindow: false)])
     // The keys come up mid-drag; macOS keeps dragging.
-    #expect(session.hold([]) == [])
+    #expect(session.hold([]) == [.flightOver])
     #expect(session.feed(.pointerDragged) == [.update])
     session.realPress = false
     #expect(session.feed(.release) == [.end])
@@ -429,7 +434,7 @@ import Testing
     var session = Session(gestures: [Self.move])
     _ = session.hold(Self.keys)
     _ = session.feed(.pointerMoved)
-    #expect(session.engine.stop() == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(session.engine.stop() == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
     #expect(session.engine.active == nil)
     #expect(!session.engine.isShieldUp)
     #expect(session.engine.press.virtual == .none)
@@ -443,6 +448,6 @@ import Testing
     let effects = session.engine.handle(
       .pointerMoved, held: Self.keys, systemReportsPress: true, gestures: session.gestures,
       enabled: false)
-    #expect(effects == [.endVirtualPress(.release), .end, .lowerShield])
+    #expect(effects == [.endVirtualPress(.release), .end, .flightOver, .lowerShield])
   }
 }

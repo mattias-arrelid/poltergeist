@@ -307,6 +307,12 @@ final class GestureController {
         } else {
           driver.end()
         }
+      case .flightOver:
+        if waitingForEnd {
+          driver.endFlightAndWait()
+        } else {
+          driver.endFlight()
+        }
       }
     }
     // Only when it changes: the windows observe it.
@@ -385,6 +391,7 @@ final class GestureController {
       case .begin(let gesture, let onSameWindow):
         "begin \(gesture.label)" + (onSameWindow ? " on the same window" : "")
       case .end: "end"
+      case .flightOver: "flight over"
       case .raiseShield, .lowerShield, .tryVirtualPress, .endVirtualPress, .update: nil
       }
     }

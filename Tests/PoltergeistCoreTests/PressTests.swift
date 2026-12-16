@@ -29,7 +29,8 @@ import Testing
     #expect(!move.requiresPress)
     var tracker = GestureTracker()
     #expect(step(&tracker, keys, button: false, moved: true, gestures: [move]) == [.begin(move)])
-    #expect(step(&tracker, [], button: false, moved: false, gestures: [move]) == [.end])
+    #expect(
+      step(&tracker, [], button: false, moved: false, gestures: [move]) == [.end, .flightOver])
   }
 
   @Test func onlyOwnGesturesWithAButtonCatchThePress() {
@@ -124,7 +125,7 @@ import Testing
     #expect(step(base, pressed: false, moved: false) == [.end])
     #expect(step(base, pressed: false) == [.beginOnSameWindow(move)])
     // Letting go of the keys ends the flight.
-    #expect(step([], pressed: false, moved: false) == [.end])
+    #expect(step([], pressed: false, moved: false) == [.end, .flightOver])
     #expect(step(base, pressed: false) == [.begin(move)])
   }
 
@@ -147,7 +148,7 @@ import Testing
     #expect(
       tracker.handle(
         held: [], gestures: [resize], enabled: true, pointerMoved: false, pressed: true)
-        == [.end])
+        == [.end, .flightOver])
     // The press is still ours until it is released.
     #expect(tracker.holdsPress)
     _ = tracker.handle(

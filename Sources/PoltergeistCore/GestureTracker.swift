@@ -18,6 +18,10 @@ public struct GestureTracker: Sendable {
     case update
     /// The trigger was released, changed, or the gesture was disabled.
     case end
+    /// The keys the flight began with are no longer all held: what was set up
+    /// for the flight's window is undone. After the last gesture's `.end`,
+    /// and before the `.begin` of a new flight.
+    case flightOver
   }
 
   /// The gesture in progress, if any.
@@ -41,6 +45,9 @@ public struct GestureTracker: Sendable {
 
   /// The keys of the gesture that began the flight in progress, if any.
   private var flightKeys: ModifierSet?
+
+  /// Whether a flight is in progress: its `.flightOver` is still to come.
+  public var isInFlight: Bool { flightKeys != nil }
 
   public init() {}
 
@@ -68,23 +75,36 @@ public struct GestureTracker: Sendable {
       heldAtPress = held
     }
 
-    if let keys = flightKeys, !enabled || !held.isSuperset(of: keys) { flightKeys = nil }
+    var flightOver = false
+    if let keys = flightKeys, !enabled || !held.isSuperset(of: keys) {
+      flightKeys = nil
+      flightOver = true
+    }
 
     let match = match(held: held, gestures: gestures, enabled: enabled, pressed: pressed)
     selected = match
-    guard pointerMoved else {
+    let actions: [Action]
+    if !pointerMoved {
       // Key and button changes can only end a gesture.
-      guard active != nil, active != match else { return [] }
-      active = nil
-      return [.end]
+      if let old = active, old != match {
+        active = nil
+        actions = [.end]
+      } else {
+        actions = []
+      }
+    } else {
+      switch (active, match) {
+      case (nil, nil): actions = []
+      case (nil, let new?): actions = [begin(new)]
+      case (.some, nil): actions = [.end]
+      case (let old?, let new?): actions = old == new ? [.update] : [.end, begin(new)]
+      }
+      active = match
     }
-    defer { active = match }
-    switch (active, match) {
-    case (nil, nil): return []
-    case (nil, let new?): return [begin(new)]
-    case (.some, nil): return [.end]
-    case (let old?, let new?): return old == new ? [.update] : [.end, begin(new)]
-    }
+    guard flightOver else { return actions }
+    // After the flight's last end, before a new flight's begin.
+    return actions.first == .end
+      ? [.end, .flightOver] + actions.dropFirst() : [.flightOver] + actions
   }
 
   private mutating func begin(_ gesture: WindowGesture) -> Action {

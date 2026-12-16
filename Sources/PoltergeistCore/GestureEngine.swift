@@ -41,6 +41,9 @@ public struct GestureEngine: Sendable {
     /// Follow the pointer.
     case update
     case end
+    /// The flight is over (see `GestureTracker`): undo what was set up for
+    /// its window, after the end commands of its last gesture.
+    case flightOver
   }
 
   private var tracker = GestureTracker()
@@ -136,6 +139,8 @@ public struct GestureEngine: Sendable {
         // the end commands should find them settled.
         endVirtualPress(&effects)
         effects.append(.end)
+      case .flightOver:
+        effects.append(.flightOver)
       }
     }
 
@@ -190,6 +195,7 @@ public struct GestureEngine: Sendable {
     var effects: [Effect] = []
     endVirtualPress(&effects)
     if tracker.active != nil { effects.append(.end) }
+    if tracker.isInFlight { effects.append(.flightOver) }
     if isShieldUp { effects.append(.lowerShield) }
     // The count goes on: a driver's late answer about a run before the stop
     // must not match a run after it.
