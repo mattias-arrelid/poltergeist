@@ -61,6 +61,13 @@ import Testing
     state.setVisible(false)
   }
 
+  /// Off at every launch, and must stay so: with it on, the inspector asks
+  /// every application the pointer passes, which lists them all as controlled
+  /// by Poltergeist and, under a grant for chosen apps, asks apps not chosen.
+  @Test func askItsAppIsOffAtLaunch() {
+    #expect(InspectorState().asksApplications == false)
+  }
+
   @Test func errorsLoggedWhileTheWindowIsClosedAreCounted() {
     let state = InspectorState()
     state.append("a command failed", level: .error)
