@@ -333,13 +333,13 @@ private struct PermissionsRow: View {
       Status(
         "Virtual press", tone: status.mayPostEvents ? .allowed : .partly,
         help: InspectorText.postEventsHelp(
-          isAllowed: status.mayPostEvents, grant: status.grant, pane: Permission.pane))
+          isAllowed: status.mayPostEvents, grant: status.grant))
     }
     .font(.callout)
   }
 
   private var permissionHelp: String {
-    InspectorText.permissionHelp(grant: status.grant, pane: Permission.pane)
+    InspectorText.permissionHelp(grant: status.grant)
   }
 }
 

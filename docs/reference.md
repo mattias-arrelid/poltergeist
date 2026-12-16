@@ -85,11 +85,7 @@ notification, which any app can read.
 
 Poltergeist moves and resizes other apps' windows through the Accessibility
 API. System Settings lists the permission for it under **Privacy & Security →
-Device Control and Data Access** on macOS 27.0 to 27.2, and under **Privacy &
-Security → System & App Protection Override** from macOS 27.3. The settings
-window names the one your Mac has.
-
-From macOS 27.3 you choose how far the permission goes:
+System & App Protection Override**. There you choose how far the permission goes:
 
 - **Override System Protections**: every app. Everything works.
 - **Choose Apps**: the apps you pick, each set to **Always** or **Ask First**

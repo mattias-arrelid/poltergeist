@@ -55,7 +55,7 @@ func renderUI(to directory: String?) {
     },
     to: "\(directory)/settings-permission-needed.png")
 
-  // macOS 27.3, allowed for chosen apps, after a gesture on one that is not:
+  // Allowed for chosen apps, after a gesture on one that is not:
   // the row offering to allow it.
   let chosen = SystemStatus(
     grant: .chosenApps, isListed: true,

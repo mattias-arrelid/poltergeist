@@ -6,7 +6,7 @@
 
 Move and resize windows by holding a few modifier keys and moving the
 pointer, from anywhere in the window: no aiming for the title bar or the
-edges. A small menu bar app for macOS 27 and later.
+edges. A small menu bar app for macOS 27.3 and later.
 
 <p align="center">
   <img src="docs/demo.gif" width="800" alt="With fn and control held, moving the pointer moves a window; with option held as well, it resizes the window">
@@ -14,7 +14,7 @@ edges. A small menu bar app for macOS 27 and later.
 
 ## Install
 
-Poltergeist is built from source. You need macOS 27, Xcode 27 (or just the
+Poltergeist is built from source. You need macOS 27.3, Xcode 27 (or just the
 Command Line Tools) and [uv](https://docs.astral.sh/uv/).
 
 ```sh
@@ -22,9 +22,8 @@ uv run scripts/dev.py install    # builds, signs, copies to /Applications
 open /Applications/Poltergeist.app
 ```
 
-Then allow Poltergeist in **System Settings → Privacy & Security → Device
-Control and Data Access** (from macOS 27.3: **System & App Protection
-Override**). The button at the top of the settings window takes you there.
+Then allow Poltergeist in **System Settings → Privacy & Security → System &
+App Protection Override**. The button at the top of the settings window takes you there.
 
 ## Features
 

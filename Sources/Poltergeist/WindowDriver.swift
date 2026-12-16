@@ -36,7 +36,7 @@ final class WindowDriver: Sendable {
     /// A gesture that began found nothing it could act on: the `run` it was
     /// begun with (`GestureEngine.run`).
     case noWindow(WindowGesture, run: Int)
-    /// macOS 27.3, a grant for chosen apps: a gesture found a window of an
+    /// Under a grant for chosen apps: a gesture found a window of an
     /// application Poltergeist may not control, by its bundle identifier.
     /// Comes before the gesture's `.noWindow`.
     case notChosen(bundleIdentifier: String)
@@ -561,9 +561,9 @@ final class WindowDriver: Sendable {
     let line = "\(line) because \(failure.logReason)"
     if failure == .notChosen {
       traceError(
-        "\(line). Allow Poltergeist to control it in System Settings → \(Permission.pane.path).")
+        "\(line). Allow Poltergeist to control it in System Settings → \(PermissionPane.path).")
     } else if failure.wantsThePermission {
-      traceError("\(line). Allow Poltergeist in System Settings → \(Permission.pane.path).")
+      traceError("\(line). Allow Poltergeist in System Settings → \(PermissionPane.path).")
     } else if failure == .noAnswer {
       traceWarning(line)
     } else {

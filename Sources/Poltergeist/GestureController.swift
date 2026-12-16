@@ -273,7 +273,7 @@ final class GestureController {
         } else {
           traceError(
             "virtual press posted, but macOS says Poltergeist may not post events, so it may not "
-              + "arrive. Allow Poltergeist in System Settings → \(Permission.pane.path).")
+              + "arrive. Allow Poltergeist in System Settings → \(PermissionPane.path).")
         }
       case .endVirtualPress(let ending):
         endVirtualPress(ending, at: pointer)

@@ -36,14 +36,14 @@ enum Permission {
   }
 
   /// How far the permission goes: for every application, for the ones the
-  /// user chose (macOS 27.3), or not at all. What the windows show, and
+  /// user chose, or not at all. What the windows show, and
   /// whether other applications may be asked anything.
   static var grant: PermissionGrant {
     // The list is asked about only where it matters: each is a question to
     // tccd, and this is asked at every gesture's begin.
     let isAllowedForAll = isGranted
     return PermissionGrant(
-      isAllowedForAll: isAllowedForAll, isListed: isAllowedForAll ? true : isListed, pane: pane)
+      isAllowedForAll: isAllowedForAll, isListed: isAllowedForAll ? true : isListed)
   }
 
   /// `grant` as last read, for any thread: whether other applications
@@ -121,7 +121,7 @@ enum Permission {
     func answer(_ allowed: Bool?) -> String { allowed.map { $0 ? "yes" : "no" } ?? "cannot ask" }
     return [
       "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion): "
-        + pane.path,
+        + PermissionPane.path,
       "tccd \(accessibilityService): \(answer(tccAllows(accessibilityService)))",
       "tccd \(accessibilityService), in the list: " + answer(isListed)
         + (preflightAnswer.map { " (TCCAccessPreflightWithAuditToken \($0))" } ?? ""),
@@ -323,24 +323,11 @@ enum Permission {
     return token
   }()
 
-  /// The pane on the macOS this runs on.
-  static var pane: PermissionPane {
-    let version = ProcessInfo.processInfo.operatingSystemVersion
-    return PermissionPane(macOSMajor: version.majorVersion, minor: version.minorVersion)
-  }
-
   /// Never at launch, only from the settings window's button.
   @MainActor
   static func perform(_ step: PermissionStep) {
-    switch step {
-    case .ask:
-      ask()
-    case .openSettings:
-      openSettings()
-    case .askAndOpenSettings:
-      ask()
-      openSettings()
-    }
+    if step == .askAndOpenSettings { ask() }
+    openSettings()
   }
 
   @MainActor
@@ -351,7 +338,7 @@ enum Permission {
 
   @MainActor
   private static func openSettings() {
-    guard let url = URL(string: pane.settingsURL) else { return }
+    guard let url = URL(string: PermissionPane.settingsURL) else { return }
     NSWorkspace.shared.open(url)
   }
 }

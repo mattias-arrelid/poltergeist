@@ -159,13 +159,13 @@ struct GestureSettingsView: View {
             ? "You have granted Poltergeist access to control select apps only: gestures do "
               + "nothing in other apps."
             : "Gestures do nothing until you grant Poltergeist access in "
-              + "\(Permission.pane.name).",
+              + "\(PermissionPane.name).",
           systemImage: "exclamationmark.triangle.fill"
         )
         .foregroundStyle(status.isGranted ? .orange : .red)
         Spacer()
         let step = state.permissionStep(isGranted: status.isGranted, isListed: status.isListed)
-        Button(step == .ask ? "Request Access…" : "Open System Settings") {
+        Button("Open System Settings") {
           state.perform(step)
         }
       }
