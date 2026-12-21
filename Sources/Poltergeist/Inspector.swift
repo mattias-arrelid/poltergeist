@@ -286,8 +286,6 @@ struct InspectorView: View {
   /// The preferences as text, for the log's **Copy** menu, asked for at the
   /// click.
   let settingsReport: () -> String
-  /// For the last gesture's demo to hold still while the next one runs.
-  var activity: GestureActivity?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -308,7 +306,6 @@ struct InspectorView: View {
     }
     .padding()
     .frame(minWidth: 760, idealWidth: 920)
-    .environment(activity)
   }
 }
 

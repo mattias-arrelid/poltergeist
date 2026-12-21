@@ -493,18 +493,33 @@ made only by `HostedWindow`).
   (Core): in Settings the selected gesture's `GestureDemo`, in the inspector
   the gesture in progress (`GestureScene.live`), or else the last one's demo.
   What the demo shows (the timeline, the geometry, when the window comes to
-  the front) is decided in Core, with `ResizeGeometry`, and tested; the view
-  only draws. `GestureDiagram` plays the content and hands each moment to a
-  layout of its two parts, `GestureKeys` (the keys, press and commands) and
-  `GestureSceneView` (the windows), so that they stay in step: stacked in
-  the inspector, the keys under the Preview row's description in Settings.
-  The drawing of the windows (`GestureSceneView`) is the one fixed size in
-  the app's windows. A demo plays from when it came into view (a gesture
-  selected or switched on, the tab or window opened, the last gesture
-  ended), and holds still while a gesture runs
-  (`GestureActivity`, set by the controller only when it changes). Without
-  motion (Reduce Motion, `render`) it shows its still. Only the windows are
-  ever scaled, never the keys' text. The gesture in progress is drawn on the
+  the front) is decided in Core, with `ResizeGeometry`, and tested, down to
+  what the windows are drawn with (`GestureScene.marks`) and how lit each
+  cap is (`GestureScene.lit`); the views only draw. `GestureDiagram` hands
+  a layout its two parts, the keys (`GestureKeys`: keys, press and
+  commands) and the windows, which play the content on one clock, so that
+  they stay in step: stacked in the inspector, the keys under the Preview
+  row's description in Settings. The drawing of the windows is the one
+  fixed size in the app's windows.
+- A demo is played by Core Animation, never by SwiftUI
+  (`GestureLayers.swift`): one round is handed over as keyframes and the
+  render server plays it, so the app does nothing while it plays. The
+  windows are shape layers, one per mark; the keys are drawn by SwiftUI
+  twice, unlit and lit, only when the gesture changes, and each cap shows
+  through a mask as far as it is lit. Every SwiftUI update advances the
+  whole window's view graph and lays the window out again, whatever
+  changed: played by a `TimelineView` at 30 frames a second, the preview
+  kept a fifth of a core busy (measured: 18–21% with Settings open, and
+  as much after it was closed, as it keeps its views; 0.1–0.5% played by
+  Core Animation, and WindowServer no busier). Moving the clock to the
+  smallest view, or into a hosting view of its own, did not help. Anything
+  that moves on its own in these windows goes the same way.
+- A demo plays from when it came into view (a gesture selected or switched
+  on, the tab or window opened, the last gesture ended). It is never
+  paused: it costs the app nothing while it plays, also in a window that
+  is closed or covered, and while a gesture runs. Without motion (Reduce
+  Motion, `render`) it shows its still. Only the windows are ever
+  scaled, never the keys' text. The gesture in progress is drawn on the
   screen it began on, at one scale for the whole gesture: fitting where the
   window was and is instead shrank the picture as the window moved.
 - A gesture's summary always states its options in full, defaults included.
