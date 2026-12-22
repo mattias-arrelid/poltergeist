@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 
 import dev
@@ -90,3 +91,15 @@ def test_a_swift_command_carries_the_build_flags(monkeypatch) -> None:
 def test_every_python_tool_is_run_at_its_pinned_version() -> None:
     for tool, version in dev.PYTHON_TOOLS.items():
         assert dev.uvx(tool) == ("uvx", f"{tool}@{version}")
+
+
+def test_building_the_tests_takes_the_flags_running_them_does(monkeypatch) -> None:
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(dev, "test_flags", lambda: ["-Xswiftc", "-plugin-path"])
+    monkeypatch.setattr(dev, "swift", lambda *arguments: calls.append(arguments))
+    dev.build_tests(argparse.Namespace())
+    dev.test(argparse.Namespace())
+    assert calls == [
+        ("build", "--build-tests", "-Xswiftc", "-plugin-path"),
+        ("test", "-Xswiftc", "-plugin-path"),
+    ]

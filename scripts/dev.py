@@ -7,6 +7,9 @@
 
     uv run scripts/dev.py test            # unit tests
     uv run scripts/dev.py check           # format check, lint, types, tests
+    uv run scripts/dev.py lint            # format check, lint, the project's rules
+    uv run scripts/dev.py check-scripts   # types and tests of these scripts
+    uv run scripts/dev.py build-tests     # build the unit tests without running them
     uv run scripts/dev.py setup-signing   # one-off: create the local signing identity
     uv run scripts/dev.py bundle          # build/Poltergeist.app, signed
     uv run scripts/dev.py bundle --debug  # the same, debug build a debugger may attach to
@@ -224,6 +227,13 @@ def test(_: argparse.Namespace) -> None:
     swift("test", *test_flags())
 
 
+def build_tests(_: argparse.Namespace) -> None:
+    """Builds what `test` runs, without running it: for CI, where the runner's
+    macOS can be older than the deployment target, which the tests need to
+    load but not to build."""
+    swift("build", "--build-tests", *test_flags())
+
+
 def uvx(tool: str) -> tuple[str, str]:
     """`uvx` with one of `PYTHON_TOOLS`, at its pinned version."""
     return "uvx", f"{tool}@{PYTHON_TOOLS[tool]}"
@@ -249,6 +259,13 @@ def lint() -> None:
 
 def pre_commit(_: argparse.Namespace) -> None:
     lint()
+
+
+def check_scripts(_: argparse.Namespace) -> None:
+    """Types and tests of these scripts."""
+    # dev.py is a script, so ty does not look next to it for `rules` by itself.
+    run(*uvx("ty"), "check", "--extra-search-path", "scripts", "scripts", cwd=ROOT)
+    run(*uvx("pytest"), "--quiet", "scripts", cwd=ROOT)
 
 
 def commit_msg(arguments: argparse.Namespace) -> None:
@@ -296,9 +313,7 @@ def check(arguments: argparse.Namespace) -> None:
     on every build.
     """
     lint()
-    # dev.py is a script, so ty does not look next to it for `rules` by itself.
-    run(*uvx("ty"), "check", "--extra-search-path", "scripts", "scripts", cwd=ROOT)
-    run(*uvx("pytest"), "--quiet", "scripts", cwd=ROOT)
+    check_scripts(arguments)
     test(arguments)
 
 
@@ -544,6 +559,15 @@ def main() -> None:
     commands.add_parser("check", help="lint, type-check and test").set_defaults(
         function=check
     )
+    commands.add_parser(
+        "lint", help="format check, lint and the project's rules"
+    ).set_defaults(function=lambda _: lint())
+    commands.add_parser(
+        "check-scripts", help="type-check and test the scripts"
+    ).set_defaults(function=check_scripts)
+    commands.add_parser(
+        "build-tests", help="build the unit tests without running them"
+    ).set_defaults(function=build_tests)
     commands.add_parser("icon", help="regenerate the app icon").set_defaults(
         function=icon
     )
