@@ -217,7 +217,16 @@ private struct Palette {
       case .secondaryLabel(let alpha): (system, opacity) = (.secondaryLabelColor, alpha)
       case .textBackground: system = .textBackgroundColor
       case .separator: system = .separatorColor
-      case .quinaryLabel: system = .quinaryLabelColor
+      case .quinaryLabel:
+        // The macOS 27 SDK renamed it, deprecating the old name; the macOS 26
+        // SDK, which CodeQL's build uses (codeql.yml), has only the old one.
+        // Swift 6.4 is the compiler of the 27 SDK. Once CodeQL builds with
+        // it, keep the first branch only.
+        #if compiler(>=6.4)
+          system = .quinaryLabelColor
+        #else
+          system = .quinaryLabel
+        #endif
       case .tertiaryLabel: system = .tertiaryLabelColor
       case .quaternaryLabel: system = .quaternaryLabelColor
       case .black: system = .black
