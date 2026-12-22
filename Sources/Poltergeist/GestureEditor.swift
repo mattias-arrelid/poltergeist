@@ -92,7 +92,7 @@ struct GestureEditor: View {
     let content: GestureDiagramContent =
       gesture.isEnabled
       ? .demo(demo, since: previewSince) : .scene(demo.scene(at: GestureDemo.restTime))
-    GestureDiagram(content: content) { scene in
+    GestureDiagram(content: content) { parts in
       StackedRow(
         "Preview",
         description: "This gesture as set up below, played over and over while it is on. It "
@@ -100,13 +100,13 @@ struct GestureEditor: View {
       ) {
         ViewThatFits(in: .horizontal) {
           HStack(alignment: .center, spacing: 16) {
-            GestureKeys(scene: scene)
+            parts.keys
             Spacer(minLength: 0)
-            GestureSceneView(scene: scene, scale: Self.previewScale)
+            parts.windows(scale: Self.previewScale)
           }
           VStack(alignment: .leading, spacing: 12) {
-            GestureKeys(scene: scene)
-            GestureSceneView(scene: scene, scale: Self.previewScale)
+            parts.keys
+            parts.windows(scale: Self.previewScale)
           }
         }
         // The drawing, not the row's title and description: dimmed while the

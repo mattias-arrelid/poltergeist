@@ -9,8 +9,6 @@ struct GestureSettingsView: View {
   @Bindable var settings: AppSettings
   @Bindable var state: SettingsViewState
   let status: SystemStatus
-  /// For the preview to hold still while a gesture runs.
-  var activity: GestureActivity?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -27,7 +25,6 @@ struct GestureSettingsView: View {
       minWidth: SettingsSize.minWidth, idealWidth: SettingsSize.idealWidth,
       minHeight: SettingsSize.minHeight, idealHeight: SettingsSize.idealHeight
     )
-    .environment(activity)
     .onAppear { state.selectFirstIfNone(of: settings.rows) }
     .onChange(of: settings.rows.map(\.id)) { state.keepSelection(in: settings.rows) }
     .confirmationDialog(

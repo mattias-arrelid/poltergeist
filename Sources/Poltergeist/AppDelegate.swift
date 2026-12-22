@@ -7,9 +7,8 @@ enum Services {
   static let settings = AppSettings()
   static let status = SystemStatus()
   static let inspectorState = InspectorState()
-  static let activity = GestureActivity()
   static let gestures = GestureController(
-    settings: settings, inspector: inspectorState, activity: activity,
+    settings: settings, inspector: inspectorState,
     offerToAllow: { offerToAllow($0) })
   static let dockPresence = DockPresence(settings: settings)
 
@@ -18,7 +17,7 @@ enum Services {
     content: {
       InspectorView(
         state: inspectorState, status: status,
-        settingsReport: { SettingsReport.text(for: settings) }, activity: activity)
+        settingsReport: { SettingsReport.text(for: settings) })
     },
     onVisibilityChange: { isOpen in
       inspectorState.setVisible(isOpen)
@@ -37,7 +36,7 @@ enum Services {
       },
       .init(SettingsTab.gestures, systemImage: "macwindow.on.rectangle") {
         GestureSettingsView(
-          settings: settings, state: settingsState, status: status, activity: activity)
+          settings: settings, state: settingsState, status: status)
       },
     ],
     onVisibilityChange: { isOpen in
