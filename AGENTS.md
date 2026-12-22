@@ -13,6 +13,9 @@ is measured.
 
 ```sh
 uv run scripts/dev.py check          # format check + lint + types + tests
+uv run scripts/dev.py lint           # check, its first step: format check + lint + rules
+uv run scripts/dev.py check-scripts  # check, its second: types and tests of scripts/
+uv run scripts/dev.py build-tests    # build the unit tests without running them
 uv run scripts/dev.py test           # unit tests
 uv run scripts/dev.py format         # swift format + ruff format, in place
 uv run scripts/dev.py bundle         # build + sign build/Poltergeist.app
@@ -127,7 +130,10 @@ agent's configuration:
 
 Xcode is the normal toolchain; the Command Line Tools alone are the
 supported fallback, for machines and containers without Xcode. CI builds
-with each. `dev.py` asks `xcode-select --print-path` (which honours
+with each, running `check`'s parts as steps of their own. GitHub's runner
+image still runs macOS 27.0.1, older than the deployment target, so CI builds
+the unit tests but does not run them (`check.yml` says what to undo when the
+image catches up): run `check` before pushing. `dev.py` asks `xcode-select --print-path` (which honours
 `DEVELOPER_DIR`) which one is selected, and turns its workarounds on only for
 the Command Line Tools.
 
