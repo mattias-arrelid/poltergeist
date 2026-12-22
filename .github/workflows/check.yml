@@ -71,7 +71,8 @@ jobs:
         if: false
         run: uv run scripts/dev.py test
       - name: Tests not run
-        run: echo "::warning::Unit tests built but not run: the runner's macOS ($(sw_vers -productVersion)) is older than the deployment target, 27.3."
+        run: |
+          echo "::warning::Unit tests built but not run: the runner's macOS ($(sw_vers -productVersion)) is older than the deployment target, 27.3."
       # The release build and the bundle. Ad hoc: the signing identity that
       # keeps the Accessibility grant is a matter for the machine the app runs on.
       - name: Bundle
