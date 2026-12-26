@@ -1,6 +1,5 @@
 import AppKit
 import PoltergeistCore
-import SwiftUI
 
 /// `Poltergeist --render-ui <directory>`: draws the settings and inspector windows
 /// into PNG files without showing them. A development aid for checking layout
@@ -23,14 +22,18 @@ func renderUI(to directory: String?) {
   if let row = ProcessInfo.processInfo.environment["POLTERGEIST_RENDER_FLASH"].flatMap(Int.init) {
     settingsState.flashing = Set(settings.rows.dropFirst(row).prefix(1).map(\.id))
   }
+  let size = SettingsSize.ideal
   render(
     GeneralSettingsView(
       settings: settings, state: settingsState, status: status, showInspector: {}),
-    to: "\(directory)/settings-general.png")
+    size: size, to: "\(directory)/settings-general.png")
   render(
-    GestureSettingsView(
-      settings: settings, state: settingsState, status: status),
-    to: "\(directory)/settings-gestures.png")
+    GestureSettingsView(settings: settings, state: settingsState, status: status),
+    size: size, to: "\(directory)/settings-gestures.png")
+  // The whole of a gesture's editor, which scrolls in the window.
+  render(
+    GestureSettingsView(settings: settings, state: settingsState, status: status),
+    size: CGSize(width: size.width, height: 1500), to: "\(directory)/settings-gestures-tall.png")
 
   // The same tab, but with a gesture selected *after* it was first laid
   // out — the way a user does it. A layout that only works for the gesture
@@ -39,7 +42,7 @@ func renderUI(to directory: String?) {
   let laterState = SettingsViewState()
   render(
     GestureSettingsView(settings: settings, state: laterState, status: status),
-    to: "\(directory)/settings-selected-later.png",
+    size: size, to: "\(directory)/settings-selected-later.png",
     afterFirstLayout: { laterState.selection = settings.rows.last?.id })
 
   // Without the permission: the row that says how to give it appears, and
@@ -48,11 +51,13 @@ func renderUI(to directory: String?) {
   render(
     VStack(spacing: 0) {
       GeneralSettingsView(
-        settings: settings, state: SettingsViewState(), status: missing, showInspector: {})
+        settings: settings, state: SettingsViewState(), status: missing, showInspector: {}
+      ).height(size.height)
       Divider()
-      GestureSettingsView(
-        settings: settings, state: SettingsViewState(), status: missing)
+      GestureSettingsView(settings: settings, state: SettingsViewState(), status: missing)
+        .height(size.height)
     },
+    size: CGSize(width: size.width, height: 2 * size.height + 1),
     to: "\(directory)/settings-permission-needed.png")
 
   // Allowed for chosen apps, after a gesture on one that is not:
@@ -63,42 +68,28 @@ func renderUI(to directory: String?) {
   render(
     GeneralSettingsView(
       settings: settings, state: SettingsViewState(), status: chosen, showInspector: {}),
-    to: "\(directory)/settings-chosen-apps.png")
+    size: size, to: "\(directory)/settings-chosen-apps.png")
 
   // On screen at the first gesture refused on such an app.
   render(
-    NoticeView(text: PermissionText.refusedNotice("TextEdit")).padding(24),
+    padded(NoticeView(PermissionText.refusedNotice("TextEdit")), by: 24),
     to: "\(directory)/notice.png")
 
   // The menu bar icon, enlarged: without and with errors, each also as the
   // menu bar dims it while gestures are off (approximated here).
   render(
-    HStack(spacing: 24) {
-      ForEach([false, true], id: \.self) { hasErrors in
-        ForEach([1.0, 0.35], id: \.self) { opacity in
-          if let icon = StatusItemController.icon(warning: hasErrors ? "new errors" : nil) {
-            // Drawn by AppKit at its own size, as the menu bar draws it, and
-            // only then enlarged: a symbol asked to draw itself larger fills
-            // the space, and would look bigger here than it is next to the
-            // other icon.
-            let size = CGSize(width: icon.size.width * 4, height: icon.size.height * 4)
-            let enlarged = NSImage(size: size, flipped: false) { _ in
-              NSGraphicsContext.current?.cgContext.scaleBy(x: 4, y: 4)
-              icon.draw(in: CGRect(origin: .zero, size: icon.size))
-              return true
-            }
-            Image(nsImage: enlarged).opacity(opacity)
-          }
+    padded(
+      HStack(spacing: 24) {
+        for hasErrors in [false, true] {
+          for opacity in [1.0, 0.35] { statusIcon(hasErrors: hasErrors, opacity: opacity) }
         }
-      }
-    }
-    .padding(24),
+      }, by: 24),
     to: "\(directory)/status-icons.png")
 
   // The inspector before anything has happened: no window, no gesture.
   render(
     InspectorView(state: InspectorState(), status: status, settingsReport: { "" }),
-    to: "\(directory)/inspector-empty.png")
+    size: InspectorView.idealSize, to: "\(directory)/inspector-empty.png")
 
   let inspector = InspectorState()
   let gesture =
@@ -135,7 +126,7 @@ func renderUI(to directory: String?) {
     level: .warning)
   render(
     InspectorView(state: inspector, status: status, settingsReport: { "" }),
-    to: "\(directory)/inspector.png")
+    size: InspectorView.idealSize, to: "\(directory)/inspector.png")
 
   renderDiagrams(to: "\(directory)/gesture-diagrams.png")
 }
@@ -171,38 +162,74 @@ private func renderDiagrams(to path: String) {
     gesture(.resize, nearest: true),
   ]
   let times = [0.2, 1.3, 1.9, GestureDemo.stillTime, 3.4]
-  render(
-    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-      ForEach(gestures.indices, id: \.self) { row in
-        GridRow {
-          Text(gestures[row].label).font(.subheadline).frame(maxWidth: 160, alignment: .leading)
-          ForEach(times, id: \.self) { time in
-            GestureDiagram(content: .scene(GestureDemo(gesture: gestures[row]).scene(at: time)))
-          }
-        }
-      }
-    }
-    .padding(16),
-    to: path)
+  let grid = NSGridView()
+  grid.rowSpacing = 8
+  grid.columnSpacing = 8
+  for gesture in gestures {
+    let label = Label(gesture.label, style: .description)
+    label.width(160)
+    grid.addRow(
+      with: [label]
+        + times.map { time in
+          GestureDiagram { .scene(GestureDemo(gesture: gesture).scene(at: time)) }
+        })
+  }
+  render(padded(grid, by: 16), to: path)
+}
+
+/// The menu bar icon, four times its size.
+@MainActor
+private func statusIcon(hasErrors: Bool, opacity: Double) -> NSView {
+  guard let icon = StatusItemController.icon(warning: hasErrors ? "new errors" : nil) else {
+    return NSView()
+  }
+  // Drawn by AppKit at its own size, as the menu bar draws it, and only
+  // then enlarged: a symbol asked to draw itself larger fills the space,
+  // and would look bigger here than it is next to the other icon.
+  let size = CGSize(width: icon.size.width * 4, height: icon.size.height * 4)
+  let view = NSImageView(
+    image: NSImage(size: size, flipped: false) { _ in
+      NSGraphicsContext.current?.cgContext.scaleBy(x: 4, y: 4)
+      icon.draw(in: CGRect(origin: .zero, size: icon.size))
+      return true
+    })
+  view.alphaValue = opacity
+  return view
 }
 
 @MainActor
-private func render(_ view: some View, to path: String, afterFirstLayout: (() -> Void)? = nil) {
+private func padded(_ view: NSView, by margin: CGFloat) -> NSView {
+  let padded = NSView()
+  padded.addSubview(view)
+  view.pin(to: padded, insets: NSEdgeInsets(horizontal: margin, vertical: margin))
+  return padded
+}
+
+/// Draws `view` into a file: at `size`, or at the size it asks for.
+@MainActor
+private func render(
+  _ view: NSView, size: CGSize? = nil, to path: String, afterFirstLayout: (() -> Void)? = nil
+) {
   // A real window paints its own background behind the content; the capture
   // does not, so paint it here or light-on-dark text lands on white.
-  let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
-  host.frame = CGRect(origin: .zero, size: host.fittingSize)
+  let host = Backdrop()
+  host.addSubview(view)
+  view.pin(to: host)
+  host.frame = CGRect(origin: .zero, size: size ?? host.fittingSize)
   // An off-screen window gives controls a backing store to draw into.
   let window = NSWindow(
     contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
   window.contentView = host
+  // With turns of the run loop between: text is measured at the width the
+  // first pass gives it, and what follows the model is set.
   host.layoutSubtreeIfNeeded()
-  RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+  RunLoop.main.run(until: Date().addingTimeInterval(0.3))
   if let afterFirstLayout {
     afterFirstLayout()
     host.layoutSubtreeIfNeeded()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
   }
+  host.layoutSubtreeIfNeeded()
   guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
     FileHandle.standardError.write(Data("could not create a bitmap for \(path)\n".utf8))
     exit(1)
@@ -216,5 +243,13 @@ private func render(_ view: some View, to path: String, afterFirstLayout: (() ->
     FileHandle.standardError.write(
       Data("could not write \(path): \(error.localizedDescription)\n".utf8))
     exit(1)
+  }
+}
+
+/// A window's background, without the window.
+private final class Backdrop: NSView {
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.windowBackgroundColor.setFill()
+    bounds.fill()
   }
 }

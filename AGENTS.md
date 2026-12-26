@@ -58,7 +58,8 @@ agent's configuration:
   whether a window allows the gesture at all. `ShellCommand`
   runs a gesture's commands; it is here, although it starts processes, so
   that its timeout and pipe handling are tested.
-- `Sources/Poltergeist` — the app. `GestureController` (main actor) turns
+- `Sources/Poltergeist` — the app, AppKit throughout. `Kit` is what its
+  windows are declared with (see UI rules). `GestureController` (main actor) turns
   `NSEvent`s and a timer into observations for `GestureEngine` and carries
   out the effects it answers with: the click shield, the virtual press, and
   `WindowDriver` (serial queue, latest-wins coalescing) → `AXWindow`
@@ -151,9 +152,9 @@ debugger may attach) and attach Xcode or Instruments to that.
 
 The code has to build with the Command Line Tools too:
 
-- SwiftUI's macros and XCTest are not in the Command Line Tools
-  (`rules.py`): view state is in `@Observable` classes, tests use Swift
-  Testing. With the Command Line Tools `dev.py test` passes the plugin,
+- XCTest is not in the Command Line Tools (`rules.py`): tests use Swift
+  Testing. Nor are SwiftUI's macros, and the app has no SwiftUI at all
+  (`rules.py`; UI rules say why): view state is in `@Observable` classes. With the Command Line Tools `dev.py test` passes the plugin,
   framework and library paths SwiftPM does not find by itself.
 - Both Swift targets turn on `ExistentialAny` and `MemberImportVisibility`
   (`Package.swift`): write `any` for an existential, and import the module of
@@ -450,37 +451,55 @@ import` in the one file that needs it.
 
 ## UI rules
 
-The settings and inspector windows are built from system components and laid
-out by the system: no hand-built boxes or grids. They are the app's one
+The settings and inspector windows are AppKit, built from the system's
+controls and laid out by Auto Layout. They are the app's one
 surface, at the system's own sizes, as System Settings has them: 13 pt body
 text, nothing smaller than a row's description (`.subheadline`, 11 pt),
-controls at their regular size (`rules.py`). Room comes from the window's
-width and spacing, not from smaller text. `rules.py` checks what a
-pattern can (fixed sizes, `DisclosureGroup`, text fields' border, windows
-made only by `HostedWindow`).
+controls at their regular size (`rules.py`; a row's switch is the one
+exception, at the size System Settings has it). Room comes from the window's
+width and spacing, not from smaller text.
+
+- No SwiftUI (`rules.py`). It was the windows' toolkit until every update
+  of a window proved to advance that window's whole view graph and lay it
+  out again, whatever changed (the demo's measurements are below). The
+  windows are declared with the kit, `Sources/Poltergeist/Kit`: stacks
+  (`HStack`, `VStack`), a `Form` of `Section`s of `Row`s as System Settings
+  sets them out, the system's controls bound to the model (`Bound`), and
+  `observe`, which runs a closure again when something it read of an
+  `@Observable` object has changed. Nothing is diffed and nothing is
+  rebuilt: a view is made once, and a change costs what the views that
+  show it cost. Rows that come and go are `Rows` (made again only when the
+  items are other ones) or `.visible { }`. A view made for one gesture
+  reads it by id through `GesturesModel`.
+- The kit is Peka's (`../peka/Sources/Peka/Kit`), file for file, with the
+  log (`LogView`): change both, until they are one package. `Label()` and
+  the like with no arguments make the superclass's view, not the kit's:
+  give an argument or `frame:`. A control with a fixed width (`fixedWidth`)
+  in a stack that is held to its parent's width pins that width: put a
+  `Spacer` beside it.
 
 - Settings is a window of two tabs in its toolbar (`HostedWindow` with
-  tabs, an `NSTabViewController`: the `Settings` scene needs a SwiftUI
-  `App`), of one size, so that switching tabs never resizes it. **General**
-  is a grouped `Form`: the permission, how the app shows itself, the way to
+  tabs, an `NSTabViewController`), of one size, so that switching tabs
+  never resizes it. **General**
+  is a `Form`: the permission, how the app shows itself, the way to
   the inspector. While the permission is missing, Gestures says so too,
   with the same button. **Gestures** is a list with + and − under it and the
   selected gesture's editor beside it, as a Mac settings window lists
-  accounts or rules: a bordered `List(selection:)`, rows that can be dragged
-  into order (where gestures clash the first fires) and switched on and off,
-  and `ContentUnavailableView` when there is nothing to show. Reach for the
+  accounts or rules: an `NSTableView` (`GestureList`), rows that can be dragged
+  into order (where gestures clash the first fires), switched on and off
+  and deleted with ⌫, and a sign with what to do when there is nothing to
+  show (`Unavailable`). The editor is made anew for another gesture. Reach for the
   system's component for a job before building one.
-- The editor is a grouped `Form` of standard labelled rows, in sections:
+- The editor is a `Form` of rows, in sections:
   the preview, the options, what needs attention, the commands. An
   explanation goes with the row it explains, as its
-  label's second text, which the form shows as the row's description (as
-  System Settings and planchette have it), and reads the same whatever the
+  description under its title (as System Settings and planchette have it), and reads the same whatever the
   row is set to. A section footer is only for what concerns the whole
   section. A control too wide to sit beside its label (the preview, the action,
-  the keys) goes under it, at the left (`StackedRow`), not wrapped to the
-  right edge. A control beside a described label is centred against title and
-  description together (`DescribedRow`): the form's own labelled row keeps
-  it level with the title, which looks adrift beside a long description.
+  the keys) goes under it, at the left (`Row(_:description:under:)`), not wrapped to
+  the right edge. A control beside a described title is centred against
+  title and description together: level with the title it looks adrift
+  beside a long description.
 - A form row never changes height. Whatever appears and disappears (a
   warning, a resize option) is its own row, present or absent, and never
   above the rows being used: the warnings come after the options, as keys
@@ -501,19 +520,19 @@ made only by `HostedWindow`).
   they stay in step: stacked in the inspector, the keys under the Preview
   row's description in Settings. The drawing of the windows is the one
   fixed size in the app's windows.
-- A demo is played by Core Animation, never by SwiftUI
+- A demo is played by Core Animation, never by the app
   (`GestureLayers.swift`): one round is handed over as keyframes and the
   render server plays it, so the app does nothing while it plays. The
-  windows are shape layers, one per mark; the keys are drawn by SwiftUI
-  twice, unlit and lit, only when the gesture changes, and each cap shows
-  through a mask as far as it is lit. Every SwiftUI update advances the
-  whole window's view graph and lays the window out again, whatever
-  changed: played by a `TimelineView` at 30 frames a second, the preview
-  kept a fifth of a core busy (measured: 18–21% with Settings open, and
-  as much after it was closed, as it keeps its views; 0.1–0.5% played by
-  Core Animation, and WindowServer no busier). Moving the clock to the
-  smallest view, or into a hosting view of its own, did not help. Anything
-  that moves on its own in these windows goes the same way.
+  windows are shape layers, one per mark; a key cap is its shape, the tint
+  over it and its label twice, unlit and lit, and only their opacities
+  are played (`GestureKeysView`). Played by a SwiftUI `TimelineView` at 30
+  frames a second, the preview kept a fifth of a core busy (measured:
+  18–21% with Settings open, and as much after it was closed, as it kept
+  its views; 0.1–0.5% played by Core Animation, and WindowServer no
+  busier). Anything that moves on its own in these windows goes the same
+  way (the list's highlight of a clash too). Layers taken out of a window
+  stop playing: a tab shown again restarts its preview
+  (`GestureSettingsView.viewDidMoveToWindow`).
 - A demo plays from when it came into view (a gesture selected or switched
   on, the tab or window opened, the last gesture ended). It is never
   paused: it costs the app nothing while it plays, also in a window that
@@ -528,10 +547,16 @@ made only by `HostedWindow`).
   in `DisplayNames.swift`). In the list a
   gesture that needs attention carries a sign; the editor says what and has
   the button that settles it.
-- The inspector is a row of permission icons, two columns-style `Form`s side
-  by side (input and window; the gesture and its diagram), and a
-  `List` for the log across the whole width, whose **Copy** menu also copies
-  the settings. Its rows are constant (dashes when empty) and values are
+- The inspector is a row of permission icons, two columns of facts side
+  by side (`Facts`: input and window; the gesture and its diagram), each
+  value following the state by itself, and the log across the whole width,
+  taking the height that is left. The log is the kit's `LogView`, the same
+  as in Peka's Troubleshooting tab: its name, what is done with it (**Copy**,
+  whose menu also copies the permission report and the settings; Clear)
+  over lines that can be selected. Where the two differ, and why: here the
+  header also has Detailed, Errors only and System log, and there is no
+  log file, as the lines carry window titles and the user's commands;
+  Peka's carry neither, are also a file, and its header opens it. Its rows are constant (dashes when empty) and values are
   truncated rather than allowed to widen the window.
 - Windows are resizable and remember their frame; content never resizes
   a window.

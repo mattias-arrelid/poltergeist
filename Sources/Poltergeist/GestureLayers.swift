@@ -1,14 +1,12 @@
 import AppKit
 import PoltergeistCore
 import QuartzCore
-import SwiftUI
 
-// A demo is played by Core Animation, not by SwiftUI: one round of it is
+// A demo is played by Core Animation, not by the app: one round of it is
 // handed over as keyframes, and the render server plays it over and over,
-// while the app does nothing. Every SwiftUI update of a window advances that
-// window's whole view graph and lays it out again: a `TimelineView` playing
-// a small preview at 30 frames a second kept a fifth of a core busy, whatever
-// it drew (AGENTS.md has the measurements).
+// while the app does nothing. (Played by a SwiftUI `TimelineView` at 30
+// frames a second, when the windows were SwiftUI, a small preview kept a
+// fifth of a core busy, whatever it drew: AGENTS.md has the measurements.)
 
 /// Keyframes for one round of a demo, timed so that every part playing it
 /// is in step.
@@ -70,23 +68,6 @@ private enum DemoLoop {
 
 /// The windows, the pointer and the press, and a resize's corners
 /// (`GestureScene.marks`): a shape layer for each mark.
-struct GestureSceneLayers: NSViewRepresentable {
-  let content: GestureDiagramContent
-  let scale: CGFloat
-
-  func makeNSView(context: Context) -> GestureSceneLayerView { GestureSceneLayerView() }
-
-  func updateNSView(_ view: GestureSceneLayerView, context: Context) {
-    view.show(content, scale: scale)
-  }
-
-  func sizeThatFits(
-    _ proposal: ProposedViewSize, nsView: GestureSceneLayerView, context: Context
-  ) -> CGSize? {
-    CGSize(width: GestureScene.size.width * scale, height: GestureScene.size.height * scale)
-  }
-}
-
 final class GestureSceneLayerView: NSView {
   /// Y down, at the picture's opacity.
   private let root = CALayer()
@@ -240,143 +221,278 @@ private struct Palette {
 
 // MARK: - The keys
 
-/// The keys of a demo being played. SwiftUI draws them twice, every cap
-/// unlit and every cap lit, and again only for another gesture; each cap of
-/// the lit drawing shows through a mask as far as it is lit at each moment,
-/// and of the unlit one as far as it is not. A title shows in the unlit one.
-struct GestureKeysLayers: NSViewRepresentable {
-  let demo: GestureDemo
-  let since: Date
-
-  func makeNSView(context: Context) -> GestureKeysLayerView { GestureKeysLayerView() }
-
-  func updateNSView(_ view: GestureKeysLayerView, context: Context) {
-    view.show(demo, since: since)
-  }
-}
-
-final class GestureKeysLayerView: NSView {
-  private let unlit = MaskedKeys()
-  private let lit = MaskedKeys()
-  private var played: (demo: GestureDemo, since: Date)?
-  /// Where each title and cap is, as SwiftUI laid out the unlit drawing.
-  private var parts: [GestureKeysPart: CGRect] = [:]
-  /// What the masks were last made for.
-  private var built: Built?
-
-  private struct Built: Equatable {
-    let demo: GestureDemo
-    let since: Date
-    let parts: [GestureKeysPart: CGRect]
+/// The keys as the settings window lists them, the press, and the begin
+/// and end commands, in three titled sections like the settings window's
+/// rows for them: outlined where the gesture does not use one, else grey,
+/// and filled with the tint while held, or as its commands start.
+///
+/// At the system's own text sizes, wherever it is: the title as a row's
+/// description (11 points), the caps as body text (13). Never scaled.
+///
+/// Layers: each cap is its shape, the tint over it, and its label twice,
+/// unlit and lit. Of a demo only the opacities change, and Core Animation
+/// plays those; the layers are made again only for other caps or colours.
+final class GestureKeysView: NSView {
+  /// One cap, where it is and what it says.
+  private struct Cap {
+    let cap: GestureCap
+    let frame: CGRect
+    let label: (NSColor) -> NSAttributedString
     let size: CGSize
   }
 
+  /// A cap's layers that change while it is played.
+  private struct Lit {
+    let cap: GestureCap
+    let glow: CALayer
+    let unlit: CALayer
+    let lit: CALayer
+  }
+
+  /// What the layers were made for.
+  private struct Built: Equatable {
+    let used: [Bool]
+    let isSoft: Bool
+    let isActive: Bool
+    let appearance: NSAppearance.Name
+    let scale: CGFloat
+  }
+
+  private let caps: [Cap]
+  private let titles: [(text: NSAttributedString, frame: CGRect)]
+  /// Its own size, whatever room it is offered: a cap never wraps.
+  let size: CGSize
+  private var content: GestureDiagramContent?
+  private var built: Built?
+  private var lit: [Lit] = []
+
+  /// A cap's least width and its height.
+  private static let side: CGFloat = 24
+  private static let radius: CGFloat = 5
+  private static let padding: CGFloat = 5
+  private static let capSpacing: CGFloat = 3
+  private static let titleSpacing: CGFloat = 4
+  private static let sectionSpacing: CGFloat = 16
+
   override init(frame: CGRect) {
+    let titleFont = TextStyle.description.font
+    // A word a little smaller than a key cap's symbol, which is at body
+    // size, so that two words fit beside the keys.
+    let keyFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+    let wordFont = NSFont.systemFont(
+      ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .medium)
+    func text(_ string: String, _ font: NSFont) -> (NSColor) -> NSAttributedString {
+      { NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: $0]) }
+    }
+    func symbol(_ name: String, _ font: NSFont, then word: String = "")
+      -> (NSColor) -> NSAttributedString
+    {
+      { colour in
+        let label = NSMutableAttributedString()
+        let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .medium)
+          .applying(.init(paletteColors: [colour]))
+        if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+          .withSymbolConfiguration(configuration)
+        {
+          let attachment = NSTextAttachment()
+          attachment.image = image
+          label.append(NSAttributedString(attachment: attachment))
+        }
+        if !word.isEmpty { label.append(text(" " + word, font)(colour)) }
+        label.addAttribute(
+          .font, value: font, range: NSRange(location: 0, length: label.length))
+        return label
+      }
+    }
+    let sections: [(title: String, caps: [(GestureCap, (NSColor) -> NSAttributedString)])] = [
+      (
+        "Keys",
+        ModifierSet.ordered.map {
+          (.key($0.modifier), text(ModifierSet.keyCaps[$0.modifier] ?? $0.name, keyFont))
+        }
+      ),
+      ("Press", [(.press, symbol("computermouse", keyFont))]),
+      (
+        "Commands",
+        GestureEvent.Phase.allCases.map {
+          (.command($0), symbol("terminal", wordFont, then: $0.displayName))
+        }
+      ),
+    ]
+    // Laid out here, once: titles along the top, each section's caps under
+    // its title. The view's own coordinates, y up.
+    let titleHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
+    var caps: [Cap] = []
+    var titles: [(text: NSAttributedString, frame: CGRect)] = []
+    var x: CGFloat = 0
+    for section in sections {
+      let title = NSAttributedString(
+        string: section.title,
+        attributes: [.font: titleFont, .foregroundColor: NSColor.secondaryLabelColor])
+      let titleWidth = ceil(title.size().width)
+      titles.append(
+        (
+          title,
+          CGRect(x: x, y: Self.side + Self.titleSpacing, width: titleWidth, height: titleHeight)
+        ))
+      var capX = x
+      for (cap, label) in section.caps {
+        let labelSize = label(.labelColor).size()
+        let width = max(Self.side, ceil(labelSize.width) + 2 * Self.padding)
+        caps.append(
+          Cap(
+            cap: cap, frame: CGRect(x: capX, y: 0, width: width, height: Self.side),
+            label: label, size: labelSize))
+        capX += width + Self.capSpacing
+      }
+      x = max(x + titleWidth, capX - Self.capSpacing) + Self.sectionSpacing
+    }
+    self.caps = caps
+    self.titles = titles
+    size = CGSize(
+      width: x - Self.sectionSpacing, height: Self.side + Self.titleSpacing + titleHeight)
     super.init(frame: frame)
-    addSubview(unlit)
-    addSubview(lit)
+    wantsLayer = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(systemColorsChanged),
+      name: NSColor.systemColorsDidChangeNotification, object: nil)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
+  /// A picture, not a control: the pointer goes to the view around it, for
+  /// its tooltip.
   override func hitTest(_ point: CGPoint) -> NSView? { nil }
 
-  func show(_ demo: GestureDemo, since: Date) {
-    if played?.demo != demo {
-      let scene = demo.scene(at: GestureDemo.stillTime)
-      unlit.host.rootView = KeysDrawing(scene: scene.allCaps(lit: false)) { [weak self] parts in
-        self?.parts = parts
-        self?.rebuild()
-      }
-      lit.host.rootView = KeysDrawing(scene: scene.allCaps(lit: true), onLayout: nil)
-    }
-    played = (demo, since)
-    rebuild()
+  override var intrinsicContentSize: NSSize { size }
+
+  func show(_ content: GestureDiagramContent) {
+    guard content != self.content else { return }
+    self.content = content
+    update()
   }
 
-  override func layout() {
-    super.layout()
-    unlit.frame = bounds
-    lit.frame = bounds
-    rebuild()
+  // The colours are made as the system has them now.
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    update()
   }
 
-  private func rebuild() {
-    guard let played else { return }
-    let wanted = Built(
-      demo: played.demo, since: played.since, parts: parts, size: bounds.size)
-    guard wanted != built else { return }
-    built = wanted
-    let (times, scenes, _) = DemoLoop.moments(
-      of: .demo(played.demo, since: played.since), in: unlit.mask)
+  @objc private func systemColorsChanged() {
+    built = nil
+    update()
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    update()
+  }
+
+  private func update() {
+    guard let content, let layer else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
-    for keys in [unlit, lit] {
-      let isLit = keys === lit
-      let start = DemoLoop.roundStart(in: keys.mask, since: played.since)
-      keys.mask.frame = keys.bounds
-      keys.mask.isGeometryFlipped = !(keys.layer?.contentsAreFlipped() ?? false)
-      keys.mask.sublayers = parts.map { part, frame in
-        let piece = CALayer()
-        piece.frame = frame
-        piece.backgroundColor = .black
-        let shown: [Double] =
-          switch part {
-          case .title: [isLit ? 0 : 1]
-          case .cap(let cap): scenes.map { isLit ? $0.lit(cap) : 1 - $0.lit(cap) }
-          }
-        DemoLoop.animate(piece, "opacity", shown, times: times, start: start) { $0 }
-        return piece
+    let (times, scenes, start) = DemoLoop.moments(of: content, in: layer)
+    let scene = scenes[0]
+    let wanted = Built(
+      used: caps.map { scene.uses($0.cap) }, isSoft: scene.press == .virtual,
+      isActive: scene.isActive,
+      appearance: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) ?? .aqua,
+      scale: window?.backingScaleFactor ?? 2)
+    if wanted != built {
+      built = wanted
+      build(wanted, in: layer)
+    }
+    for cap in lit {
+      let shown = scenes.map { $0.lit(cap.cap) }
+      DemoLoop.animate(cap.glow, "opacity", shown, times: times, start: start) { $0 }
+      DemoLoop.animate(cap.lit, "opacity", shown, times: times, start: start) { $0 }
+      DemoLoop.animate(cap.unlit, "opacity", shown.map { 1 - $0 }, times: times, start: start) {
+        $0
       }
     }
   }
-}
 
-/// One drawing of the keys, seen through its mask.
-private final class MaskedKeys: NSView {
-  let host = NSHostingView(rootView: KeysDrawing(scene: .idle, onLayout: nil))
-  let mask = CALayer()
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    wantsLayer = true
-    // Sized by the keys laid out around it (`GestureDiagramParts.keys`).
-    host.sizingOptions = []
-    addSubview(host)
-    layer?.mask = mask
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { nil }
-
-  override func layout() {
-    super.layout()
-    host.frame = bounds
-  }
-}
-
-/// The keys, saying where their parts are laid out.
-private struct KeysDrawing: View {
-  let scene: GestureScene
-  let onLayout: (([GestureKeysPart: CGRect]) -> Void)?
-
-  var body: some View {
-    GestureKeys(scene: scene)
-      .onPreferenceChange(GestureKeysPart.Frames.self) { frames in
-        MainActor.assumeIsolated { onLayout?(frames) }
+  private func build(_ built: Built, in layer: CALayer) {
+    layer.sublayers = nil
+    lit = []
+    let appearance = effectiveAppearance
+    func colour(_ colour: NSColor) -> CGColor {
+      var resolved = CGColor.clear
+      appearance.performAsCurrentDrawingAppearance { resolved = colour.cgColor }
+      return resolved
+    }
+    func image(_ text: NSAttributedString, _ size: CGSize, in frame: CGRect) -> CALayer {
+      let piece = CALayer()
+      piece.frame = frame
+      piece.contentsScale = built.scale
+      piece.contents = Self.image(
+        of: text, size: size, in: frame.size, scale: built.scale, appearance: appearance)
+      layer.addSublayer(piece)
+      return piece
+    }
+    for title in titles { _ = image(title.text, title.text.size(), in: title.frame) }
+    let tint: NSColor = built.isActive ? .controlAccentColor : .secondaryLabelColor
+    for (cap, isUsed) in zip(caps, built.used) {
+      let shape = CAShapeLayer()
+      shape.frame = cap.frame
+      shape.contentsScale = built.scale
+      let bounds = CGRect(origin: .zero, size: cap.frame.size)
+      guard isUsed else {
+        // Outlined, inside its edge.
+        shape.path = CGPath(
+          roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Self.radius - 0.5,
+          cornerHeight: Self.radius - 0.5, transform: nil)
+        shape.fillColor = nil
+        shape.strokeColor = colour(.separatorColor)
+        layer.addSublayer(shape)
+        _ = image(cap.label(.tertiaryLabelColor), cap.size, in: cap.frame)
+        continue
       }
+      let path = CGPath(
+        roundedRect: bounds, cornerWidth: Self.radius, cornerHeight: Self.radius, transform: nil)
+      shape.path = path
+      shape.fillColor = colour(.quaternaryLabelColor)
+      layer.addSublayer(shape)
+      // Poltergeist's own press is lit softly: it is not the user's.
+      let isSoft = built.isSoft && cap.cap == .press
+      let glow = CAShapeLayer()
+      glow.frame = cap.frame
+      glow.path = path
+      glow.fillColor = colour(isSoft ? tint.withAlphaComponent(0.25) : tint)
+      layer.addSublayer(glow)
+      lit.append(
+        Lit(
+          cap: cap.cap, glow: glow,
+          unlit: image(cap.label(.secondaryLabelColor), cap.size, in: cap.frame),
+          lit: image(cap.label(isSoft ? tint : .white), cap.size, in: cap.frame)))
+    }
   }
-}
 
-extension GestureScene {
-  /// The same keys, press and commands, every cap lit or none.
-  fileprivate func allCaps(lit: Bool) -> GestureScene {
-    var scene = self
-    scene.keysHeld = lit
-    scene.isPressed = lit
-    scene.commands = commands.map { Command($0.phase, lit: lit ? 1 : 0) }
-    return scene
+  /// `text`, in the middle of a picture of `size`.
+  private static func image(
+    of text: NSAttributedString, size textSize: CGSize, in size: CGSize, scale: CGFloat,
+    appearance: NSAppearance
+  ) -> CGImage? {
+    guard
+      let context = CGContext(
+        data: nil, width: Int((size.width * scale).rounded(.up)),
+        height: Int((size.height * scale).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.scaleBy(x: scale, y: scale)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    appearance.performAsCurrentDrawingAppearance {
+      text.draw(
+        at: CGPoint(
+          x: ((size.width - textSize.width) / 2).rounded(),
+          y: ((size.height - textSize.height) / 2).rounded()))
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    return context.makeImage()
   }
 }

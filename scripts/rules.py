@@ -45,10 +45,12 @@ RULES = (
         "tests use Swift Testing; XCTest is not in the Command Line Tools",
     ),
     Rule(
-        "no-swiftui-macros",
-        re.compile(r"@State\b|@Entry\b|#Preview\b"),
+        "no-swiftui",
+        re.compile(r"^\s*(?:@\w+\s+)*import\s+SwiftUI\b"),
         "Sources/",
-        "SwiftUI's macro plugin ships only with Xcode; use @Observable classes",
+        "the windows are AppKit, declared with the kit (Sources/Poltergeist/Kit) and "
+        "kept in step with @Observable models by `observe`: nothing is diffed, and "
+        "a change costs what the views that show it cost",
     ),
     Rule(
         "no-main-sync",
@@ -143,14 +145,6 @@ RULES = (
         exempt=("Sources/Poltergeist/HostedWindow.swift",),
     ),
     Rule(
-        "hosting-in-one-place",
-        re.compile(r"\bNSHostingController\b"),
-        "Sources/",
-        "windows are made by HostedWindow, whose hosting controller has "
-        "sizingOptions = [.minSize], so content never resizes a window",
-        exempt=("Sources/Poltergeist/HostedWindow.swift",),
-    ),
-    Rule(
         "preferences-in-one-place",
         re.compile(r"\bUserDefaults\b|@AppStorage\b"),
         "Sources/",
@@ -172,43 +166,27 @@ RULES = (
         ),
         "Sources/",
         "the menu bar icon is an NSStatusItem with item.menu, and the app a plain "
-        "NSApplication: MenuBarExtra opens its menu on every click, and ⌥-click "
-        "must toggle gestures without opening it",
-    ),
-    Rule(
-        "no-disclosure-group",
-        re.compile(r"\bDisclosureGroup\b"),
-        "Sources/",
-        "DisclosureGroup packs its rows too tightly in a grouped form; what "
-        "appears and disappears is a row of its own, present or absent",
-    ),
-    Rule(
-        "no-fixed-sizes",
-        re.compile(r"\.frame\(\s*(?:width|height):\s*\d"),
-        "Sources/",
-        "windows are laid out by the system: no fixed sizes (minimum and ideal "
-        "sizes are fine). The gesture diagram is the one drawing",
-        exempt=("Sources/Poltergeist/GestureDiagram.swift",),
+        "NSApplication, AppKit throughout: ⌥-click must toggle gestures without "
+        "opening the menu",
     ),
     Rule(
         "readable-text",
         re.compile(
-            r"(?:\.font\(\s*(?:\.system\(\s*)?|\bFont\s*=\s*|[?:]\s*|Font)"
-            r"\.(?:caption2?|footnote)\b"
-            r"|\.system\(\s*size:"
-            r"|\.controlSize\(\s*\.(?:small|mini)\b"
+            r"forTextStyle:\s*\.(?:caption[12]|footnote)\b"
+            r"|\bofSize:\s*\d"
+            r"|\bNSFont\.labelFontSize\b"
+            r"|\bcontrolSize\s*=\s*\.(?:small|mini)\b"
         ),
         "Sources/Poltergeist/",
         "the windows are the app's one surface: text at the system's own sizes "
-        "(text styles, not point sizes), nothing smaller than a row's "
+        "(the kit's TextStyle, not point sizes), nothing smaller than a row's "
         "description (.subheadline, 11 pt), and controls at their regular size",
+        exempt=(
+            # A row's switch, at the size System Settings has it.
+            "Sources/Poltergeist/Kit/Controls.swift",
+        ),
     ),
 )
-
-# A text field without the rounded border shows its prompt like entered
-# text. Checked per file: the style is usually a line or two below.
-_TEXT_FIELD = re.compile(r"\bTextField\(")
-_ROUNDED = re.compile(r"\.textFieldStyle\(\.roundedBorder\)")
 
 # `//` that starts a comment: at the start of the line or after a space, so
 # not the one in "https://".
@@ -228,13 +206,6 @@ def violations(path: str, text: str) -> list[str]:
         for rule in rules:
             if rule.pattern.search(code):
                 found.append(f"{path}:{number}: {rule.name}: {rule.why}")
-    if path.startswith("Sources/") and len(_TEXT_FIELD.findall(text)) > len(
-        _ROUNDED.findall(text)
-    ):
-        found.append(
-            f"{path}: rounded-text-fields: every TextField needs "
-            ".textFieldStyle(.roundedBorder), or its prompt looks like entered text"
-        )
     return found
 
 

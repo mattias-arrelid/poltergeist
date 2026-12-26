@@ -1,22 +1,12 @@
 import AppKit
 import PoltergeistCore
-import SwiftUI
 
-/// View state for the settings window.
-///
-/// This lives in an `@Observable` class rather than `@State` properties
-/// because `@State` is a macro in the macOS 27 SDK, and its compiler plugin
-/// ships only with Xcode, and the project also builds with the Command Line
-/// Tools alone.
+/// View state for the settings window: what the views show that is not a
+/// preference.
 @MainActor
 @Observable
 final class SettingsViewState {
   var launchAtLoginError: String?
-  /// Briefly true after the version was copied, to confirm the click.
-  var didCopyVersion = false
-  /// The gesture the user asked to delete, until they confirm or cancel.
-  var pendingDeletion: GestureRow.ID?
-  var isConfirmingRestore = false
   /// The gesture shown in the editor, by identity.
   var selection: GestureRow.ID? {
     didSet {
@@ -59,189 +49,185 @@ final class SettingsViewState {
     if index + 1 < rows.count { return rows[index + 1].id }
     return index > 0 ? rows[index - 1].id : nil
   }
-  /// The gestures being highlighted to draw the eye to them.
+  /// The gestures being highlighted to draw the eye to them, and how many
+  /// times that was asked for: asked again, they blink again.
   var flashing: Set<GestureRow.ID> = []
-  @ObservationIgnored private var flashGeneration = 0
+  private(set) var flashCount = 0
+  /// How long a highlight is there (`GestureListCell` plays it).
+  static let flashDuration: TimeInterval = 2
 
   /// Blinks the given rows for a moment: "this is the one you now clash with".
   func flash(_ rows: Set<GestureRow.ID>) {
     guard !rows.isEmpty else { return }
-    flashGeneration += 1
-    let generation = flashGeneration
-    flashing = []
-    withAnimation(.easeInOut(duration: 0.22).repeatCount(5, autoreverses: true)) {
-      flashing = rows
-    }
+    flashCount += 1
+    let count = flashCount
+    flashing = rows
     Task {
-      try? await Task.sleep(for: .seconds(1.6))
-      guard generation == flashGeneration else { return }
-      withAnimation(.easeOut(duration: 0.4)) { flashing = [] }
+      try? await Task.sleep(for: .seconds(Self.flashDuration))
+      guard count == flashCount else { return }
+      flashing = []
     }
-  }
-}
-
-/// Leads to the permission in System Settings; on both tabs.
-struct PermissionButton: View {
-  let status: SystemStatus
-
-  var body: some View {
-    Button("Open System Settings") { status.openPermission() }
   }
 }
 
 /// Settings' first tab: the permission, how Poltergeist shows itself, and
 /// the way to the inspector.
-struct GeneralSettingsView: View {
-  @Bindable var settings: AppSettings
-  @Bindable var state: SettingsViewState
-  let status: SystemStatus
-  let showInspector: () -> Void
+final class GeneralSettingsView: VStack {
+  convenience init(
+    settings: AppSettings, state: SettingsViewState, status: SystemStatus,
+    showInspector: @escaping @MainActor () -> Void
+  ) {
+    self.init(spacing: 0) {
+      Form {
+        Section(permission: status)
 
-  var body: some View {
-    VStack(spacing: 0) {
-      form
+        Section {
+          Row(
+            "Temporarily disable all gestures",
+            isOn: Bound(get: { !settings.enabled }, set: { settings.enabled = !$0 }))
+          // Each says what it means whatever it is set to, and together they
+          // hold for every combination: the Dock icon is there only while a
+          // window is open, so the menu bar icon is the one way in that stays.
+          Row(
+            "Show menu bar icon",
+            description: "Without it, nothing shows that Poltergeist is running once its "
+              + "windows are closed: open Poltergeist again to bring this window back.",
+            isOn: Bound(
+              get: { settings.showMenuBarIcon }, set: { settings.showMenuBarIcon = $0 }))
+          Row(
+            "Show in Dock while a window is open",
+            description: "Also in the app switcher, ⌘-Tab. Turning this off takes effect once "
+              + "every Poltergeist window is closed.",
+            isOn: Bound(get: { settings.showInDock }, set: { settings.showInDock = $0 }))
+          Row(
+            "Launch at login",
+            isOn: Bound(
+              get: { status.launchesAtLogin },
+              set: { state.launchAtLoginError = status.setLaunchesAtLogin($0) }))
+          // Its own row, there only when that went wrong.
+          Row(
+            Label(style: .description, colour: .systemRed) { state.launchAtLoginError ?? "" }
+          ).visible { state.launchAtLoginError != nil }
+        }
+
+        // For when a gesture does not do what you expect.
+        Section {
+          Row(
+            "Inspector",
+            description: "The keys held, the window under the pointer, the gesture in "
+              + "progress, and a log of signals, commands and errors.",
+            control: Button("Open Inspector", action: showInspector))
+        }
+      }
       // The form scrolls; the line shows where it ends and the footer begins.
       Divider()
-      versionFooter
-    }
-    .frame(
-      minWidth: SettingsSize.minWidth, idealWidth: SettingsSize.idealWidth,
-      minHeight: SettingsSize.minHeight, idealHeight: SettingsSize.idealHeight)
-  }
-
-  /// Quitting, which with the menu bar icon hidden has no other button; and
-  /// which build this is, for bug reports (click to copy).
-  private var versionFooter: some View {
-    HStack {
-      // Through the normal path: a gesture in progress still gets its end.
-      Button("Quit Poltergeist") { NSApp.terminate(nil) }
-      Spacer()
-      Button {
-        Pasteboard.copy("Poltergeist \(BuildInfo.summary)")
-        state.didCopyVersion = true
-        Task {
-          try? await Task.sleep(for: .seconds(1.5))
-          state.didCopyVersion = false
-        }
-      } label: {
-        Label(
-          state.didCopyVersion ? "Copied" : "Poltergeist \(BuildInfo.summary)",
-          systemImage: state.didCopyVersion ? "checkmark" : "doc.on.doc")
-      }
-      .buttonStyle(.borderless)
-      .font(.system(.subheadline, design: .monospaced))
-      .foregroundStyle(.secondary)
-      .help("Copy the version")
-    }
-    .padding(.horizontal, 20)
-    .padding(.vertical, 8)
-  }
-
-  /// A system grouped form, laid out entirely by the system.
-  private var form: some View {
-    Form {
-      Section {
-        permissionRow
-        // Its own row, there only while the permission is missing.
-        if !status.isGranted {
-          Text(PermissionText.missingExplanation)
-        }
-        if status.grant == .chosenApps {
-          Text(PermissionText.chosenAppsExplanation)
-        }
-        // Its own row, there only while a gesture was refused on an app that
-        // is not one of the chosen ones.
-        if status.grant == .chosenApps, let app = status.refusedApp {
-          refusedAppRow(app)
-        }
-      } footer: {
-        Text(PermissionText.explanation)
-      }
-      Section {
-        Toggle(
-          "Temporarily disable all gestures",
-          isOn: Binding(get: { !settings.enabled }, set: { settings.enabled = !$0 }))
-        // Each says what it means whatever it is set to, and together they
-        // hold for every combination: the Dock icon is there only while a
-        // window is open, so the menu bar icon is the one way in that stays.
-        Toggle(isOn: $settings.showMenuBarIcon) {
-          Text("Show menu bar icon")
-          Text(
-            "Without it, nothing shows that Poltergeist is running once its windows are "
-              + "closed: open Poltergeist again to bring this window back.")
-        }
-        Toggle(isOn: $settings.showInDock) {
-          Text("Show in Dock while a window is open")
-          Text(
-            "Also in the app switcher, ⌘-Tab. Turning this off takes effect once every Poltergeist window is closed."
-          )
-        }
-        Toggle(
-          "Launch at login",
-          isOn: Binding(
-            get: { status.launchesAtLogin },
-            set: { state.launchAtLoginError = status.setLaunchesAtLogin($0) }))
-        if let error = state.launchAtLoginError {
-          Text(error).font(.subheadline).foregroundStyle(.red)
-        }
-      }
-
-      // For when a gesture does not do what you expect.
-      Section {
-        DescribedRow(
-          "Inspector",
-          description:
-            "The keys held, the window under the pointer, the gesture in progress, and a log "
-            + "of signals, commands and errors."
-        ) {
-          Button("Open Inspector", action: showInspector)
-        }
+      // Quitting, which with the menu bar icon hidden has no other button;
+      // and which build this is, for bug reports (click to copy).
+      HStack(insets: .init(horizontal: 20, vertical: 8)) {
+        // Through the normal path: a gesture in progress still gets its end.
+        Button("Quit Poltergeist") { NSApp.terminate(nil) }
+        Spacer()
+        VersionButton()
       }
     }
-    .formStyle(.grouped)
   }
+}
 
-  private var permissionRow: some View {
-    // A labelled row: the system places the label and the button.
-    LabeledContent {
-      // Always present: the row keeps its height, and once access is granted
-      // it stays a shortcut to the right place in System Settings.
-      PermissionButton(status: status)
-    } label: {
+extension Row {
+  /// A switch with its title, and a description where it needs one.
+  convenience init(_ title: String, description: String? = nil, isOn: Bound<Bool>) {
+    self.init(title, description: description, control: Switch(title, isOn))
+  }
+}
+
+/// The permission, at the top of Settings: how far it goes, the button that
+/// leads to it in System Settings, and what to do where something is
+/// missing.
+extension Section {
+  convenience init(permission status: SystemStatus) {
+    let granted = SymbolLabel(frame: .zero).observe { label in
       switch status.grant {
       case .all:
-        Label(
+        label.show(
           "You have granted Poltergeist access to control all apps",
-          systemImage: "checkmark.circle.fill"
-        )
-        .foregroundStyle(.green)
+          symbol: "checkmark.circle.fill", colour: .systemGreen)
       case .chosenApps:
-        Label(
+        label.show(
           "You have granted Poltergeist access to control select apps only",
-          systemImage: "exclamationmark.triangle.fill"
-        )
-        .foregroundStyle(.orange)
+          symbol: "exclamationmark.triangle.fill", colour: .systemOrange)
       case .none:
         // Red, as in the inspector: nothing works without it. Orange is for
         // select apps only, where some things do.
-        Label("Permission needed", systemImage: "exclamationmark.triangle.fill")
-          .foregroundStyle(.red)
+        label.show(
+          "Permission needed", symbol: "exclamationmark.triangle.fill", colour: .systemRed)
       }
     }
+    let icon = NSImageView().fixedWidth().observe { view in
+      view.image = status.refusedApp?.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+    }
+    self.init(footer: PermissionText.explanation) {
+      Row(
+        HStack(spacing: 16) {
+          granted
+          // Always present: the row keeps its height, and once access is
+          // granted it stays a shortcut to the right place in System Settings.
+          Button("Open System Settings") { status.openPermission() }
+        })
+      // Its own row, there only while the permission is missing or partial.
+      Row(
+        Label {
+          status.isGranted
+            ? PermissionText.chosenAppsExplanation : PermissionText.missingExplanation
+        }
+      ).visible { status.grant != .all }
+      // A gesture was refused on an app that is not one of the chosen ones:
+      // the row says where to add it; the row above's button opens the pane.
+      // No button of its own: macOS has been asked already, at the refusal,
+      // and shows nothing for an app not chosen (docs/permissions.md).
+      Row(
+        HStack {
+          icon
+          Label { status.refusedApp.map { PermissionText.refusedAppExplanation($0.name) } ?? "" }
+        }
+      ).visible { status.grant == .chosenApps && status.refusedApp != nil }
+    }
+  }
+}
+
+/// Which build this is; a click copies it, and says so for a moment.
+private final class VersionButton: NSButton {
+  private var reverting: Task<Void, Never>?
+
+  convenience init() {
+    self.init(frame: .zero)
+    isBordered = false
+    imagePosition = .imageLeading
+    contentTintColor = .secondaryLabelColor
+    toolTip = "Copy the version"
+    target = self
+    action = #selector(copyVersion)
+    show(copied: false)
   }
 
-  /// A gesture was refused on `app`: Poltergeist may control chosen apps
-  /// only, and this is not one of them. The row says where to add it; the
-  /// permission row's button opens the pane. No button of its own: macOS
-  /// has been asked already, at the refusal, and shows nothing for an app not
-  /// chosen (docs/permissions.md).
-  private func refusedAppRow(_ app: RefusedApp) -> some View {
-    Label {
-      Text(PermissionText.refusedAppExplanation(app.name))
-    } icon: {
-      if let url = app.url {
-        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-      }
+  private func show(copied: Bool) {
+    attributedTitle = NSAttributedString(
+      string: copied ? "Copied" : "Poltergeist \(BuildInfo.summary)",
+      attributes: [
+        .font: TextStyle.monospacedDescription.font,
+        .foregroundColor: NSColor.secondaryLabelColor,
+      ])
+    image = NSImage(
+      systemSymbolName: copied ? "checkmark" : "doc.on.doc", accessibilityDescription: nil)
+  }
+
+  @objc private func copyVersion() {
+    Pasteboard.copy("Poltergeist \(BuildInfo.summary)")
+    show(copied: true)
+    reverting?.cancel()
+    reverting = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(1.5))
+      guard !Task.isCancelled else { return }
+      self?.show(copied: false)
     }
   }
 }
@@ -256,8 +242,6 @@ enum SettingsTab {
 /// resizes it. A starting size and a floor; the window is resizable and the
 /// forms scroll, so nothing depends on these exact numbers.
 enum SettingsSize {
-  static let minWidth: CGFloat = 760
-  static let idealWidth: CGFloat = 880
-  static let minHeight: CGFloat = 480
-  static let idealHeight: CGFloat = 680
+  static let minimum = CGSize(width: 760, height: 480)
+  static let ideal = CGSize(width: 880, height: 680)
 }

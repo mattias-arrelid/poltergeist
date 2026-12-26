@@ -1,6 +1,5 @@
 import AppKit
 import PoltergeistCore
-import SwiftUI
 import Synchronization
 
 /// Live state for the inspector window: what the app sees and what it is doing.
@@ -266,307 +265,318 @@ final class IncomingLines: Sendable {
   }
 }
 
-/// The inspector window's content: the permissions at a glance, two
-/// columns-style forms side by side (what comes in on the left, the gesture
-/// and its diagram on the right), and the log under both,
-/// across the whole width. The system aligns and sizes them; nothing here is
-/// positioned by hand.
-///
-/// Each section is its own view, reading only the state it shows. That
-/// matters: the pointer position changes many times a second, and with one big
-/// view every change re-evaluated and laid out the whole window on the main
-/// thread — enough to make the app's own menu sluggish.
-///
-/// Every section always shows the same rows, with dashes when there is
-/// nothing to say, and values take the width they are given: a display that
-/// changes size with its data makes the whole window jump.
-struct InspectorView: View {
-  let state: InspectorState
-  let status: SystemStatus
-  /// The preferences as text, for the log's **Copy** menu, asked for at the
-  /// click.
-  let settingsReport: () -> String
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      PermissionsRow(status: status)
-      // A thin line, as the settings window has above its version: the
-      // permissions are about the app, the rest about what it sees.
-      Divider()
-      HStack(alignment: .top, spacing: 32) {
-        Form {
-          InputSection(state: state)
-          WindowSection(state: state, status: status)
-        }
-        .formStyle(.columns)
-        Form { GestureFacts(state: state) }
-          .formStyle(.columns)
-      }
-      LogPanel(state: state, settingsReport: settingsReport)
+/// Red for what the user can fix, orange for what they cannot.
+extension InspectorState.LogLine: LogLine {
+  var colour: NSColor {
+    switch level {
+    case .info: .labelColor
+    case .warning: .systemOrange
+    case .error: .systemRed
     }
-    .padding()
-    .frame(minWidth: 760, idealWidth: 920)
   }
 }
 
-// MARK: - Sections
+/// The inspector window's content: the permissions at a glance, two columns
+/// of facts side by side (what comes in on the left, the gesture and its
+/// diagram on the right), and the log under both, across the whole width,
+/// taking the room that is left.
+///
+/// Each value follows the state it shows by itself, and nothing else does.
+/// That matters: the pointer position changes many times a second, and one
+/// label is set for it.
+///
+/// Every column always shows the same rows, with dashes when there is
+/// nothing to say, and values take the width they are given: a display that
+/// changes size with its data makes the whole window jump.
+final class InspectorView: VStack {
+  static let minimumSize = CGSize(width: 760, height: 560)
+  static let idealSize = CGSize(width: 920, height: 760)
 
-/// The three things Poltergeist asks macOS for, one icon each: what is
-/// missing stands out without reading, and the tooltip says what it costs.
-private struct PermissionsRow: View {
-  let status: SystemStatus
+  /// - Parameter settingsReport: the preferences as text, for the log's
+  ///   **Copy** menu, asked for at the click.
+  convenience init(
+    state: InspectorState, status: SystemStatus,
+    settingsReport: @escaping @MainActor () -> String
+  ) {
+    let input = Facts {
+      Facts.heading("Input")
+      Facts.fact("Pointer") { InspectorText.point(state.pointer) }
+      Facts.fact("Keys held") {
+        state.held.isEmpty ? "—" : state.held.names.joined(separator: "+")
+      }
+      Facts.fact("Press") { state.press }
+      Facts.fact("Selects") { state.candidate?.label ?? "—" }
+      Facts.fact("State") {
+        InspectorText.state(
+          active: state.active, selected: state.candidate, hasSession: state.session != nil)
+      }
 
-  var body: some View {
+      Facts.heading("Window under pointer")
+      Facts.fact("Application") {
+        state.underPointer?.applicationDescription
+          ?? (status.isGranted ? "— no window here" : "— needs the permission")
+      }
+      Facts.fact("Title") { state.underPointer?.title?.ifEmpty("—") ?? "—" }
+      Facts.fact("Process ID") { state.underPointer.map { String($0.processID) } ?? "—" }
+      Facts.fact("Window ID") {
+        state.underPointer.map { $0.windowID.map(String.init) ?? "unknown" } ?? "—"
+      }
+      Facts.fact("Frame") { state.underPointer.map { InspectorText.rect($0.frame) } ?? "—" }
+      Facts.fact("Can") { state.underPointer?.capabilities ?? "—" }
+      Facts.fact("Found by") { state.underPointer?.lookup.rawValue ?? "—" }
+      Facts.custom("", Self.asksApplications(state))
+    }
+    let session: @MainActor () -> SessionSnapshot? = { state.session ?? state.lastSession }
+    let gesture = Facts {
+      Facts.heading { state.session != nil ? "Current gesture" : "Last gesture" }
+      Facts.fact("Gesture") { session()?.gesture.operation.displayName ?? "— none yet" }
+      Facts.fact("Keys") {
+        session().map { $0.gesture.modifiers.isEmpty ? "—" : $0.gesture.keys } ?? "—"
+      }
+      Facts.fact("Press") {
+        session().map { ($0.gesture.requiresPress ? .held : $0.gesture.press).displayName } ?? "—"
+      }
+      Facts.fact("Dragging") { session()?.corner?.displayName ?? "—" }
+      Facts.fact("Mode") {
+        session()?.corner == nil ? "—" : session()?.gesture.resizeMode.phrase ?? "—"
+      }
+      Facts.fact("Pointer Δ") { session()?.pointerDelta ?? "—" }
+      Facts.fact("Start") { session().map { InspectorText.rect($0.startFrame) } ?? "—" }
+      Facts.fact("Asked for") { session().map { InspectorText.rect($0.targetFrame) } ?? "—" }
+      Facts.fact("Got") { session()?.actualDescription ?? "—" }
+      // A row like the others, with a label, under the rows it draws: its
+      // first text, the title over the keys, beside the label.
+      Facts.custom("Diagram", GestureDiagram { state.diagram })
+    }
+    let permissionReport: @MainActor () -> String = {
+      "Permission\n" + Permission.report.joined(separator: "\n")
+    }
+    let clear = Button("Clear") { state.clearShownLog() }.observe {
+      $0.toolTip = state.showsOnlyErrors ? "Remove the errors from the log" : "Empty the log"
+    }
+    // A click copies the log; the arrow offers the rest too, for a bug report.
+    let copy = MenuButton(
+      "Copy",
+      actions: [
+        ("Copy Log", { Pasteboard.copy(state.logText) }),
+        ("Copy Permission Report", { Pasteboard.copy(permissionReport()) }),
+        ("Copy Settings", { Pasteboard.copy(settingsReport()) }),
+        (
+          "Copy Everything",
+          // The settings say what macOS answers about the permission too.
+          {
+            Pasteboard.copy([settingsReport(), "Log\n" + state.logText].joined(separator: "\n\n"))
+          }
+        ),
+      ])
+    copy.toolTip =
+      "Copy the whole log. The arrow also offers what macOS answers about the permission, and "
+      + "the preferences as Poltergeist understands them, which contain your commands."
+    let log = LogView { state.shownLog }
+    self.init(spacing: 0) {
+      VStack(spacing: 16, insets: NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)) {
+        Self.permissions(status)
+        // A thin line, as the settings window has above its version: the
+        // permissions are about the app, the rest about what it sees.
+        Divider()
+        HStack(spacing: 32, alignment: .top, distribution: .fillEqually) {
+          input
+          gesture
+        }
+      }
+      Divider()
+      // As in Peka's Troubleshooting: the log's name, what is shown of it,
+      // and what is done with it, over the lines.
+      HStack(spacing: 12, insets: .init(horizontal: 20, vertical: 8)) {
+        Label("Log", style: .headline)
+        Self.checkbox(
+          "Detailed", Bound(get: { state.isDetailed }, set: { state.isDetailed = $0 }),
+          help: "Also log every input and state change behind a gesture")
+        Self.checkbox(
+          "Errors only",
+          Bound(get: { state.showsOnlyErrors }, set: { state.showsOnlyErrors = $0 }),
+          help: "Show only what went wrong, such as commands that failed")
+        Self.checkbox(
+          "System log", Bound(get: { state.isSystemLogged }, set: { state.isSystemLogged = $0 }),
+          help: "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
+            + "It contains window titles and your commands.")
+        Spacer()
+        copy
+        clear
+      }
+      log
+    }
+    // The one flexible part of the window: it takes whatever height is left.
+    log.heightAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+  }
+
+  private static func checkbox(_ title: String, _ bound: Bound<Bool>, help: String) -> Checkbox {
+    let box = Checkbox(title, bound)
+    box.toolTip = help
+    return box
+  }
+
+  /// The things Poltergeist asks macOS for, one sign each: what is missing
+  /// stands out without reading, and the tooltip says what it costs.
+  private static func permissions(_ status: SystemStatus) -> NSView {
     HStack(spacing: 20) {
       // Named by what it allows: "Permission" said nothing once macOS let
       // it cover some apps only.
-      switch status.grant {
-      case .all:
-        Status("Can control all apps", tone: .allowed, help: permissionHelp)
-      case .chosenApps:
-        Status("Can control chosen apps", tone: .partly, help: permissionHelp)
-      case .none:
-        Status("Can control no apps", tone: .missing, help: permissionHelp)
+      StatusSign().observe { sign in
+        let help = InspectorText.permissionHelp(grant: status.grant)
+        switch status.grant {
+        case .all: sign.show("Can control all apps", .allowed, help: help)
+        case .chosenApps: sign.show("Can control chosen apps", .partly, help: help)
+        case .none: sign.show("Can control no apps", .missing, help: help)
+        }
       }
-      Status(
-        "Virtual press", tone: status.mayPostEvents ? .allowed : .partly,
-        help: InspectorText.postEventsHelp(
-          isAllowed: status.mayPostEvents, grant: status.grant))
+      StatusSign().observe { sign in
+        sign.show(
+          "Virtual press", status.mayPostEvents ? .allowed : .partly,
+          help: InspectorText.postEventsHelp(
+            isAllowed: status.mayPostEvents, grant: status.grant))
+      }
+      Spacer()
     }
-    .font(.callout)
   }
 
-  private var permissionHelp: String {
-    InspectorText.permissionHelp(grant: status.grant)
+  private static func asksApplications(_ state: InspectorState) -> NSView {
+    let box = Checkbox(
+      "Ask its app", Bound(get: { state.asksApplications }, set: { state.asksApplications = $0 }))
+    box.attributedTitle = NSAttributedString(
+      string: "Ask its app",
+      attributes: [
+        .foregroundColor: NSColor.secondaryLabelColor, .font: TextStyle.body.font,
+      ])
+    box.toolTip =
+      "Ask the application under the pointer about its window, for its title and what a "
+      + "gesture can do with it. macOS then shows Poltergeist as controlling every app the "
+      + "pointer passes over. Off again when Poltergeist quits."
+    return box
   }
 }
 
 /// One thing Poltergeist asks macOS for: a check when it is there; when it
 /// is not, red if nothing works without it, orange if something does not.
-private struct Status: View {
+private final class StatusSign: NSStackView {
   enum Tone {
     case allowed, partly, missing
   }
 
-  let title: String
-  let tone: Tone
-  let help: String
+  private let image = NSImageView()
+  private let label = NSTextField(labelWithString: "")
 
-  init(_ title: String, tone: Tone, help: String) {
-    self.title = title
-    self.tone = tone
-    self.help = help
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    orientation = .horizontal
+    spacing = 6
+    image.symbolConfiguration = .init(textStyle: .callout)
+    label.font = .preferredFont(forTextStyle: .callout)
+    addArrangedSubview(image)
+    addArrangedSubview(label)
   }
 
-  var body: some View {
-    Label {
-      Text(title)
-    } icon: {
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  func show(_ title: String, _ tone: Tone, help: String) {
+    if label.stringValue != title { label.stringValue = title }
+    let (symbol, colour): (String, NSColor) =
       switch tone {
-      case .allowed:
-        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-      case .partly:
-        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-      case .missing:
-        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+      case .allowed: ("checkmark.circle.fill", .systemGreen)
+      case .partly: ("exclamationmark.triangle.fill", .systemOrange)
+      case .missing: ("exclamationmark.triangle.fill", .systemRed)
       }
-    }
-    .help(help)
+    image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    image.contentTintColor = colour
+    toolTip = help
   }
 }
 
-private struct InputSection: View {
-  let state: InspectorState
-
-  var body: some View {
-    Section {
-      Fact("Pointer", InspectorText.point(state.pointer))
-      Fact("Keys held", state.held.isEmpty ? "—" : state.held.names.joined(separator: "+"))
-      Fact("Press", state.press)
-      Fact("Selects", state.candidate?.label ?? "—")
-      Fact(
-        "State",
-        InspectorText.state(
-          active: state.active, selected: state.candidate, hasSession: state.session != nil))
-    } header: {
-      Heading("Input")
-    }
+/// Facts in two columns: what each is, quieter than the values (the labels
+/// never change, the values are what one is watching), and its value,
+/// which takes the width that is left.
+private final class Facts: VStack {
+  /// One line of the two columns.
+  struct Line {
+    fileprivate let label: NSTextField?
+    fileprivate let value: NSView
+    fileprivate var isHeading = false
+    fileprivate var isAtTop = false
   }
-}
 
-private struct WindowSection: View {
-  @Bindable var state: InspectorState
-  let status: SystemStatus
+  @resultBuilder
+  enum Builder {
+    static func buildBlock(_ lines: Line...) -> [Line] { lines }
+  }
 
-  var body: some View {
-    Section {
-      let window = state.underPointer
-      Fact("Application", window?.applicationDescription ?? placeholder)
-      Fact("Title", window?.title?.ifEmpty("—") ?? "—")
-      Fact("Process ID", window.map { String($0.processID) } ?? "—")
-      Fact("Window ID", window.map { $0.windowID.map(String.init) ?? "unknown" } ?? "—")
-      Fact("Frame", window.map { InspectorText.rect($0.frame) } ?? "—")
-      Fact("Can", window?.capabilities ?? "—")
-      Fact("Found by", window?.lookup.rawValue ?? "—")
-      Toggle(isOn: $state.asksApplications) {
-        Text("Ask its app").foregroundStyle(.secondary)
+  convenience init(@Builder _ lines: () -> [Line]) {
+    let lines = lines()
+    // The names in a column as wide as the widest of them.
+    let width = ceil(lines.compactMap(\.label?.intrinsicContentSize.width).max() ?? 0)
+    let rows = lines.map { line in
+      let name = line.label ?? NSTextField(labelWithString: "")
+      name.alignment = .right
+      name.width(width)
+      return HStack(spacing: 8, alignment: line.isAtTop ? .top : .firstBaseline) {
+        name
+        line.value
       }
-      .help(
-        "Ask the application under the pointer about its window, for its title and what a "
-          + "gesture can do with it. macOS then shows Poltergeist as controlling every app the "
-          + "pointer passes over. Off again when Poltergeist quits.")
-    } header: {
-      Heading("Window under pointer")
     }
-  }
-
-  private var placeholder: String {
-    status.isGranted ? "— no window here" : "— needs the permission"
-  }
-}
-
-private struct GestureFacts: View {
-  let state: InspectorState
-
-  var body: some View {
-    Section {
-      let session = state.session ?? state.lastSession
-      let gesture = session?.gesture
-      Fact("Gesture", gesture?.operation.displayName ?? "— none yet")
-      Fact("Keys", gesture.map { $0.modifiers.isEmpty ? "—" : $0.keys } ?? "—")
-      Fact("Press", gesture.map { ($0.requiresPress ? .held : $0.press).displayName } ?? "—")
-      Fact("Dragging", session?.corner?.displayName ?? "—")
-      Fact("Mode", session?.corner == nil ? "—" : gesture?.resizeMode.phrase ?? "—")
-      Fact("Pointer Δ", session?.pointerDelta ?? "—")
-      Fact("Start", session.map { InspectorText.rect($0.startFrame) } ?? "—")
-      Fact("Asked for", session.map { InspectorText.rect($0.targetFrame) } ?? "—")
-      Fact("Got", session?.actualDescription ?? "—")
-      // A row like the others, with a label, under the rows it draws: the
-      // left column is longer, and beside them it took the values' width.
-      LabeledContent {
-        // Its first text, the title over the keys, lines up with the label.
-        GestureDiagram(content: state.diagram)
-      } label: {
-        Text("Diagram").foregroundStyle(.secondary)
+    let headings = zip(lines, rows).filter(\.0.isHeading).map(\.1)
+    self.init(spacing: 2) { rows }
+    // A section's title, set apart from the section above it.
+    for (index, row) in arrangedSubviews.enumerated() where index > 0 {
+      if headings.contains(where: { $0 === row }) {
+        setCustomSpacing(12, after: arrangedSubviews[index - 1])
       }
-    } header: {
-      Heading(state.session != nil ? "Current gesture" : "Last gesture")
     }
-  }
-}
-
-private struct LogPanel: View {
-  /// Red for what the user can fix, orange for what they cannot.
-  private static func color(_ level: LogLevel) -> AnyShapeStyle {
-    switch level {
-    case .info: AnyShapeStyle(.primary)
-    case .warning: AnyShapeStyle(.orange)
-    case .error: AnyShapeStyle(.red)
-    }
+    setHuggingPriority(.required, for: .vertical)
   }
 
-  @Bindable var state: InspectorState
-  let settingsReport: () -> String
+  static func heading(_ title: String) -> Line {
+    heading { title }
+  }
 
-  var body: some View {
-    // Filtered once per update, not once for the list and once for the scroll.
-    let shown = state.shownLog
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Log").font(.headline)
-      ScrollViewReader { proxy in
-        List(shown) { line in
-          HStack(alignment: .firstTextBaseline) {
-            Text(
-              line.time,
-              format: .dateTime.hour().minute().second().secondFraction(.fractional(3))
-            )
-            .foregroundStyle(.secondary)
-            Text(line.text).textSelection(.enabled)
-              .foregroundStyle(Self.color(line.level))
-          }
-          .font(.callout.monospaced())
-          .id(line.id)
-        }
-        .listStyle(.bordered)
-        // The one flexible part of the window: it takes whatever height is left.
-        .frame(minHeight: 100, idealHeight: 160, maxHeight: .infinity)
-        .onChange(of: shown.last?.id) { _, last in
-          if let last { proxy.scrollTo(last, anchor: .bottom) }
-        }
-      }
-      // Under the lines they act on: what is shown on the left, what is done
-      // with it on the right.
-      HStack {
-        Toggle("Detailed", isOn: $state.isDetailed)
-          .help("Also log every input and state change behind a gesture")
-        Toggle("Errors only", isOn: $state.showsOnlyErrors)
-          .help("Show only what went wrong, such as commands that failed")
-        Toggle("System log", isOn: $state.isSystemLogged)
-          .help(
-            "Also send the log to the macOS unified log (Console), until Poltergeist quits. "
-              + "It contains window titles and your commands.")
+  static func heading(_ title: @escaping @MainActor () -> String) -> Line {
+    let label = Label(style: .headline, text: title)
+    label.maximumNumberOfLines = 1
+    label.lineBreakMode = .byTruncatingTail
+    return Line(label: nil, value: label, isHeading: true)
+  }
+
+  /// A value that follows the state, selectable. It takes the width it is
+  /// given rather than asking for its own: a long window title is cut in the
+  /// middle, not allowed to widen the window.
+  static func fact(_ label: String, _ value: @escaping @MainActor () -> String) -> Line {
+    let field = NSTextField(labelWithString: "")
+    field.font = TextStyle.monospaced.font
+    field.isSelectable = true
+    field.lineBreakMode = .byTruncatingMiddle
+    field.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    field.setContentHuggingPriority(.init(1), for: .horizontal)
+    field.observe { field in
+      let value = value()
+      if field.stringValue != value { field.stringValue = value }
+    }
+    return Line(label: name(label), value: field)
+  }
+
+  static func custom(_ label: String, _ view: NSView) -> Line {
+    // At its own width, at the left of the values' column.
+    Line(
+      label: label.isEmpty ? nil : name(label),
+      value: HStack {
+        view
         Spacer()
-        // A click copies the log; the arrow offers the preferences too, for
-        // a bug report.
-        Menu {
-          Button("Copy Log") { Pasteboard.copy(state.logText) }
-          Button("Copy Settings") { Pasteboard.copy(settingsReport()) }
-          Button("Copy Log and Settings") {
-            Pasteboard.copy(settingsReport() + "\n\n" + state.logText)
-          }
-        } label: {
-          Text("Copy")
-        } primaryAction: {
-          Pasteboard.copy(state.logText)
-        }
-        .fixedSize()
-        .help(
-          "Copy the whole log. The arrow also offers the preferences as Poltergeist "
-            + "understands them, which contain your commands.")
-        Button("Clear") { state.clearShownLog() }
-          .help(state.showsOnlyErrors ? "Remove the errors from the log" : "Empty the log")
-      }
-    }
-  }
-}
-
-/// A section's title, set apart from the section above it.
-private struct Heading: View {
-  let title: String
-
-  init(_ title: String) {
-    self.title = title
+      }, isAtTop: true)
   }
 
-  var body: some View {
-    Text(title).font(.headline).padding(.top, 8)
-  }
-}
-
-/// One label–value row of the form.
-private struct Fact: View {
-  let label: String
-  let value: String
-
-  init(_ label: String, _ value: String) {
-    self.label = label
-    self.value = value
-  }
-
-  var body: some View {
-    LabeledContent {
-      // Takes the width it is given rather than asking for its own: a long
-      // window title is cut in the middle, not allowed to widen the window.
-      Text(value)
-        .monospaced()
-        .textSelection(.enabled)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    } label: {
-      // Quieter than the values: the labels never change, the values are
-      // what one is watching.
-      Text(label).foregroundStyle(.secondary)
-    }
+  private static func name(_ label: String) -> NSTextField {
+    let field = NSTextField(labelWithString: label)
+    field.textColor = .secondaryLabelColor
+    field.setContentHuggingPriority(.required, for: .horizontal)
+    field.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return field
   }
 }
