@@ -1,6 +1,5 @@
 import AppKit
 import PoltergeistCore
-import SwiftUI
 
 /// A short message at the top of the screen the pointer is on, gone by
 /// itself. For what the user must be told while another application is in
@@ -20,7 +19,7 @@ final class Notice {
     guard
       let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main
     else { return }
-    let host = NSHostingView(rootView: NoticeView(text: text))
+    let host = NoticeView(text)
     let size = host.fittingSize
     let area = screen.visibleFrame
     let panel = NSPanel(
@@ -56,14 +55,30 @@ final class Notice {
   }
 }
 
-struct NoticeView: View {
-  let text: String
+/// The notice itself: a symbol and the words, on the system's material, in
+/// a capsule.
+final class NoticeView: NSVisualEffectView {
+  convenience init(_ text: String) {
+    self.init(frame: .zero)
+    material = .popover
+    state = .active
+    wantsLayer = true
+    layer?.masksToBounds = true
+    let label = NSTextField(labelWithString: text)
+    let symbol = NSImageView()
+    symbol.image = NSImage(systemSymbolName: "hand.raised.fill", accessibilityDescription: nil)
+    symbol.symbolConfiguration = .init(textStyle: .body)
+    symbol.contentTintColor = .labelColor
+    let content = HStack(spacing: 6, insets: .init(horizontal: 16, vertical: 10)) {
+      symbol
+      label
+    }
+    addSubview(content)
+    content.pin(to: self)
+  }
 
-  var body: some View {
-    Label(text, systemImage: "hand.raised.fill")
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
-      .background(.regularMaterial, in: .capsule)
-      .fixedSize()
+  override func layout() {
+    super.layout()
+    layer?.cornerRadius = bounds.height / 2
   }
 }

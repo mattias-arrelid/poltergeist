@@ -23,10 +23,9 @@ def broken(path: str, line: str) -> list[str]:
 CAUGHT = [
     (CORE, "import AppKit", "core-imports"),
     (CORE, "@preconcurrency import ApplicationServices", "core-imports"),
-    (CORE, "import SwiftUI", "core-imports"),
+    (CORE, "import Combine", "core-imports"),
     (TEST, "import XCTest", "swift-testing"),
-    (APP, "  @State private var isOn = false", "no-swiftui-macros"),
-    (APP, "#Preview { SettingsView() }", "no-swiftui-macros"),
+    (APP, "import SwiftUI", "no-swiftui"),
     (APP, "DispatchQueue.main.sync { work() }", "no-main-sync"),
     (
         APP,
@@ -62,7 +61,6 @@ CAUGHT = [
         "ax-names-are-named",
     ),
     (APP, "window.makeKeyAndOrderFront(nil)", "windows-via-bring-to-front"),
-    (APP, "let host = NSHostingController(rootView: view)", "hosting-in-one-place"),
     (
         APP,
         'UserDefaults.standard.set(true, forKey: "systemLog")',
@@ -81,15 +79,10 @@ CAUGHT = [
     (APP, 'MenuBarExtra("Poltergeist") { menu }', "appkit-shell"),
     (APP, "@main struct PoltergeistApp: App {", "appkit-shell"),
     (APP, "button.performClick(nil)", "appkit-shell"),
-    (APP, "DisclosureGroup(isExpanded: $open) { rows }", "no-disclosure-group"),
-    (APP, ".frame(width: 130, height: 96)", "no-fixed-sizes"),
-    (APP, "Text(summary).font(.caption)", "readable-text"),
-    (APP, ".font(.caption.monospaced())", "readable-text"),
-    (APP, ".font(.system(.footnote, design: .monospaced))", "readable-text"),
-    (APP, "let font = Font.system(size: 9)", "readable-text"),
-    (APP, ".controlSize(.small)", "readable-text"),
-    (APP, "let font: Font = isWord ? .caption : .body", "readable-text"),
-    (APP, "let font = Font.footnote", "readable-text"),
+    (APP, "    font = .preferredFont(forTextStyle: .caption1)", "readable-text"),
+    (APP, "    font = .systemFont(ofSize: 9)", "readable-text"),
+    (APP, "    font = .systemFont(ofSize: NSFont.labelFontSize)", "readable-text"),
+    (APP, "    button.controlSize = .small", "readable-text"),
 ]
 
 
@@ -161,9 +154,3 @@ def test_a_conventional_commit_passes() -> None:
 def test_anything_else_is_refused() -> None:
     for message in ("Fix the caption", "fix:no space", "fixes: the caption", "wip", ""):
         assert rules.commit_message_problem(message) is not None, message
-
-
-def test_a_text_field_needs_the_rounded_border() -> None:
-    bare = 'TextField("Command", text: $text)\n  .labelsHidden()\n'
-    assert broken(APP, bare) == ["rounded-text-fields"]
-    assert broken(APP, bare + "  .textFieldStyle(.roundedBorder)\n") == []

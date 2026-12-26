@@ -14,6 +14,7 @@ enum Services {
 
   static let inspectorWindow = HostedWindow(
     title: "Poltergeist Inspector", frameName: "Inspector", isFloating: true,
+    minimumSize: InspectorView.minimumSize, idealSize: InspectorView.idealSize,
     content: {
       InspectorView(
         state: inspectorState, status: status,
@@ -39,6 +40,7 @@ enum Services {
           settings: settings, state: settingsState, status: status)
       },
     ],
+    minimumSize: SettingsSize.minimum, idealSize: SettingsSize.ideal,
     onVisibilityChange: { isOpen in
       // Opened: the preview plays from the beginning, not halfway through.
       if isOpen { settingsState.restartPreview() }

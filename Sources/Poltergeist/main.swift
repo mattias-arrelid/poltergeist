@@ -64,7 +64,7 @@ func exportSettings() {
 }
 
 /// A plain AppKit application: no Dock icon (LSUIElement), a status item,
-/// and two windows hosting SwiftUI views.
+/// and two windows, AppKit throughout.
 @MainActor
 func runApp() -> Never {
   // One copy at a time. Finder and `open` see to that themselves, but the

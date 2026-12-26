@@ -1,25 +1,20 @@
 import AppKit
-import SwiftUI
 
-/// A plain, resizable window around SwiftUI content, created the first time
-/// it is shown: one view, or tabs in the toolbar, as a settings window has
-/// them. (SwiftUI's own scenes can only be opened from inside a view, which
-/// rules out opening one from the menu bar item or on app reopen; its
-/// `Settings` scene, which would give the tabs, needs a SwiftUI `App`.)
+/// A plain, resizable window around a view, created the first time it is
+/// shown: one view, or tabs in the toolbar, as a settings window has them.
+/// A tab's view is made when the tab is first shown.
 @MainActor
 final class HostedWindow: NSObject, NSWindowDelegate {
   /// One tab: its label and symbol in the toolbar, and its content.
   @MainActor struct Tab {
     let label: String
     let systemImage: String
-    fileprivate let makeController: @MainActor () -> NSViewController
+    fileprivate let content: @MainActor () -> NSView
 
-    init<Content: View>(
-      _ label: String, systemImage: String, content: @escaping () -> Content
-    ) {
+    init(_ label: String, systemImage: String, content: @escaping @MainActor () -> NSView) {
       self.label = label
       self.systemImage = systemImage
-      makeController = { HostedWindow.hosting(content()) }
+      self.content = content
     }
   }
 
@@ -27,7 +22,9 @@ final class HostedWindow: NSObject, NSWindowDelegate {
   private let frameName: String
   private let isFloating: Bool
   private let tabs: [Tab]
-  private let makeContent: () -> NSViewController
+  private let content: (@MainActor () -> NSView)?
+  private let minimumSize: CGSize
+  private let idealSize: CGSize
   private let onVisibilityChange: (Bool) -> Void
   private var window: NSWindow?
   private var tabController: NSTabViewController?
@@ -38,41 +35,40 @@ final class HostedWindow: NSObject, NSWindowDelegate {
   /// - Parameters:
   ///   - frameName: under which the window's position and size are remembered.
   ///   - isFloating: stay above other applications' windows.
+  ///   - minimumSize: the smallest the window can be made; never smaller
+  ///     than its content can be laid out in.
+  ///   - idealSize: the size the window opens at the first time; from then
+  ///     on it is the user's, whatever is being displayed.
   ///   - onVisibilityChange: called before the window is first brought
   ///     forward, and when it has closed.
-  init<Content: View>(
-    title: String, frameName: String, isFloating: Bool = false,
-    content: @escaping () -> Content, onVisibilityChange: @escaping (Bool) -> Void
+  init(
+    title: String, frameName: String, isFloating: Bool = false, minimumSize: CGSize,
+    idealSize: CGSize, content: @escaping @MainActor () -> NSView,
+    onVisibilityChange: @escaping (Bool) -> Void
   ) {
     self.title = title
     self.frameName = frameName
     self.isFloating = isFloating
     tabs = []
-    makeContent = { HostedWindow.hosting(content()) }
+    self.content = content
+    self.minimumSize = minimumSize
+    self.idealSize = idealSize
     self.onVisibilityChange = onVisibilityChange
   }
 
   /// A window of tabs, chosen in its toolbar; its title is the tab's label.
+  /// One size for every tab, so that switching tabs never resizes it.
   init(
-    frameName: String, tabs: [Tab], onVisibilityChange: @escaping (Bool) -> Void
+    frameName: String, tabs: [Tab], minimumSize: CGSize, idealSize: CGSize,
+    onVisibilityChange: @escaping (Bool) -> Void
   ) {
     title = ""
     self.frameName = frameName
     isFloating = false
     self.tabs = tabs
-    makeContent = {
-      let controller = NSTabViewController()
-      controller.tabStyle = .toolbar
-      for tab in tabs {
-        let child = tab.makeController()
-        child.title = tab.label
-        let item = NSTabViewItem(viewController: child)
-        item.label = tab.label
-        item.image = NSImage(systemSymbolName: tab.systemImage, accessibilityDescription: nil)
-        controller.addTabViewItem(item)
-      }
-      return controller
-    }
+    content = nil
+    self.minimumSize = minimumSize
+    self.idealSize = idealSize
     self.onVisibilityChange = onVisibilityChange
   }
 
@@ -97,39 +93,40 @@ final class HostedWindow: NSObject, NSWindowDelegate {
     onVisibilityChange(false)
   }
 
-  /// The content sets the window's minimum size and nothing else: the
-  /// window keeps the size the user gave it whatever is being displayed,
-  /// and whichever tab.
-  private static func hosting(_ view: some View) -> NSViewController {
-    let host = NSHostingController(rootView: view)
-    host.sizingOptions = [.minSize]
-    return host
-  }
-
   private func makeWindow() -> NSWindow {
-    let content = makeContent()
-    tabController = content as? NSTabViewController
-    let window = NSWindow(contentViewController: content)
-    if let tabController {
-      // A tab's hosting controller sets no minimum on a window it is not
-      // the content of, and reports no size of its own: both are asked of
-      // the tabs, and the largest taken, so that no tab is ever cut short.
-      let tabs = tabController.tabViewItems.compactMap { $0.viewController as? any SizedContent }
-      window.contentMinSize = CGSize(
-        width: tabs.map(\.minimumSize.width).max() ?? 0,
-        height: tabs.map(\.minimumSize.height).max() ?? 0)
-      window.setContentSize(
-        CGSize(
-          width: tabs.map(\.idealSize.width).max() ?? 0,
-          height: tabs.map(\.idealSize.height).max() ?? 0))
-      window.toolbarStyle = .preference
-    } else {
-      // Start at the size the content would like; from then on it is the user's.
-      window.setContentSize(content.view.fittingSize)
+    let window: NSWindow
+    if let content {
+      let controller = ContentController(content)
+      window = NSWindow(contentViewController: controller)
       window.title = title
+      // What its content needs at the least, where that is more.
+      let least = controller.view.fittingSize
+      window.contentMinSize = CGSize(
+        width: max(minimumSize.width, least.width), height: max(minimumSize.height, least.height))
+    } else {
+      let controller = NSTabViewController()
+      controller.tabStyle = .toolbar
+      for tab in tabs {
+        let child = ContentController(tab.content)
+        child.title = tab.label
+        let item = NSTabViewItem(viewController: child)
+        item.label = tab.label
+        item.image = NSImage(systemSymbolName: tab.systemImage, accessibilityDescription: nil)
+        controller.addTabViewItem(item)
+      }
+      tabController = controller
+      window = NSWindow(contentViewController: controller)
+      window.toolbarStyle = .preference
+      window.contentMinSize = minimumSize
     }
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+    window.setContentSize(
+      CGSize(
+        width: max(idealSize.width, window.contentMinSize.width),
+        height: max(idealSize.height, window.contentMinSize.height)))
     window.isReleasedWhenClosed = false
+    // Tab reaches every control, whichever rows are there.
+    window.autorecalculatesKeyViewLoop = true
     if isFloating {
       window.level = .floating
       window.hidesOnDeactivate = false
@@ -140,25 +137,19 @@ final class HostedWindow: NSObject, NSWindowDelegate {
   }
 }
 
-/// What a tab's content asks of the window.
-@MainActor
-private protocol SizedContent {
-  /// The smallest the content can be laid out in.
-  var minimumSize: CGSize { get }
-  /// The size it would like.
-  var idealSize: CGSize { get }
-}
+/// A view controller around a view, made when it is first needed.
+private final class ContentController: NSViewController {
+  private let content: @MainActor () -> NSView
 
-extension NSHostingController: SizedContent {
-  fileprivate var minimumSize: CGSize { sizeThatFits(in: .zero) }
-  /// Measured on this view, not a copy of it: for that moment it reports
-  /// its own size, which `.minSize` alone does not.
-  fileprivate var idealSize: CGSize {
-    let options = sizingOptions
-    sizingOptions.insert(.intrinsicContentSize)
-    defer { sizingOptions = options }
-    return view.fittingSize
+  init(_ content: @escaping @MainActor () -> NSView) {
+    self.content = content
+    super.init(nibName: nil, bundle: nil)
   }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  override func loadView() { view = content() }
 }
 
 extension NSWindow {
