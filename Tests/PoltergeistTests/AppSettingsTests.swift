@@ -4,15 +4,17 @@ import Testing
 
 @testable import Poltergeist
 
-/// `AppSettings` against a preferences domain of its own, made for one test
-/// and removed after it.
+/// `AppSettings` against a preferences domain of its own, emptied before and
+/// after each test. One domain for all, so one test at a time: macOS keeps an
+/// empty file for every domain there has been.
 @MainActor
-@Suite struct AppSettingsTests {
-  private let suiteName = "com.arrelid.poltergeist.tests.\(UUID().uuidString)"
+@Suite(.serialized) struct AppSettingsTests {
+  private let suiteName = "com.arrelid.poltergeist.tests"
 
   /// Runs `body` with an empty preferences domain.
   private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
     let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defaults.removePersistentDomain(forName: suiteName)
     defer { defaults.removePersistentDomain(forName: suiteName) }
     try await body(defaults)
   }
@@ -45,7 +47,8 @@ import Testing
   @Test func readingWritesNothing() async throws {
     try await withDefaults { defaults in
       _ = AppSettings(defaults: defaults)
-      #expect(defaults.persistentDomain(forName: suiteName) == nil)
+      // Nil where there never was one, empty where another test's was removed.
+      #expect(defaults.persistentDomain(forName: suiteName)?.isEmpty ?? true)
     }
   }
 

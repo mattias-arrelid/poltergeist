@@ -42,6 +42,18 @@ final class AppSettings {
   @ObservationIgnored private var isReloading = false
   @ObservationIgnored private var observer: DefaultsObserver?
 
+  /// Settings that are not the account's, as Poltergeist comes, and gone
+  /// afterwards: for rendering what the account's may not show.
+  static func withScratch(_ use: (AppSettings) -> Void) {
+    // One name for all: macOS keeps an empty file for each, emptied or not.
+    let suite = "com.arrelid.poltergeist.scratch"
+    guard let defaults = UserDefaults(suiteName: suite) else { return }
+    // Before too: a render that was cut short leaves its own.
+    defaults.removePersistentDomain(forName: suite)
+    use(AppSettings(defaults: defaults))
+    defaults.removePersistentDomain(forName: suite)
+  }
+
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
     defaults.register(defaults: [
