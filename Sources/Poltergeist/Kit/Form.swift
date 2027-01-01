@@ -8,7 +8,7 @@ import AppKit
 ///         Row("Font", control: Popup(…))
 ///         Row("Chain key", description: "…", control: recorder)
 ///           .visible { settings.chainClicks == .onKey }
-///         Rows({ settings.keysWarnings }) { WarningRow($0, settings) }
+///         Rows(warnings: { settings.keysWarnings }, text: …, fix: …, button: …)
 ///       }
 ///     }
 final class Form: NSView {

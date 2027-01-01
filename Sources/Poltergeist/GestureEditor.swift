@@ -157,12 +157,21 @@ final class GestureEditor: NSView {
       // Under the options, not over them: a warning comes and goes as keys
       // are clicked, and the rows being clicked must not move.
       Section {
-        Rows({
-          let titles = model.clashTitles(id)
-          return model.warnings(id).map {
-            Warning(warning: $0, message: $0.message(clashesWith: titles))
+        Rows(
+          warnings: {
+            let titles = model.clashTitles(id)
+            return model.warnings(id).map {
+              Warning(warning: $0, message: $0.message(clashesWith: titles))
+            }
+          }, text: \.message, fix: \.fix
+        ) { fix in
+          switch fix {
+          case .nativeDrag(let on):
+            Button(on ? "Turn On" : "Turn Off") { model.status.setSystemDrag(on) }
+          case .allApps:
+            Button("Open System Settings") { Permission.perform(.openSettings) }
           }
-        }) { warning in Self.row(for: warning, model.status) }
+        }
       }.visible { !model.warnings(id).isEmpty }
       // Any number of commands, each tied to one of the gesture's events,
       // under the row that says how they run and adds one.
@@ -213,24 +222,23 @@ final class GestureEditor: NSView {
         + "follows every change.", under: diagram)
   }
 
-  /// A warning as its row shows it: said with the titles of the gestures it
-  /// is about, which change.
+  /// A warning as it is shown: said with the titles of the gestures it is
+  /// about, which change.
   private struct Warning: Equatable {
     let warning: GestureWarning
     let message: String
-  }
 
-  private static func row(for warning: Warning, _ status: SystemStatus) -> Row {
-    Row(
-      HStack(spacing: 16) {
-        SymbolLabel(
-          warning.message, symbol: "exclamationmark.triangle.fill", colour: .systemOrange)
-        if let turnOn = warning.warning.turnsNativeDrag {
-          Button(turnOn ? "Turn On" : "Turn Off") { status.setSystemDrag(turnOn) }
-        } else if warning.warning.wantsAllApps {
-          Button("Open System Settings") { Permission.perform(.openSettings) }
-        }
-      })
+    /// What settles it, where that is not in the gesture itself.
+    enum Fix: Equatable {
+      /// macOS's native window dragging, turned on or off.
+      case nativeDrag(Bool)
+      /// Access to every application.
+      case allApps
+    }
+
+    var fix: Fix? {
+      warning.turnsNativeDrag.map(Fix.nativeDrag) ?? (warning.wantsAllApps ? .allApps : nil)
+    }
   }
 
   /// One command: the event it runs on, what is run, and the button that

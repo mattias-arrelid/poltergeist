@@ -193,7 +193,8 @@ The code has to build with the Command Line Tools too:
   after the first layout, as a user does it),
   `settings-permission-needed.png` (both tabs as without the permission),
   `settings-chosen-apps.png` (allowed for chosen apps, after a gesture on
-  one that is not), `notice.png` (the message at the first such gesture),
+  one that is not), `settings-gesture-warnings.png` (a gesture with two
+  warnings), `notice.png` (the message at the first such gesture),
   `inspector.png`, `inspector-empty.png`, `status-icons.png` (the menu
   bar icon, enlarged, without and with the warning sign) and
   `gesture-diagrams.png` (each kind of gesture's demo at moments through
@@ -501,9 +502,12 @@ width and spacing, not from smaller text.
   title and description together: level with the title it looks adrift
   beside a long description.
 - A form row never changes height. Whatever appears and disappears (a
-  warning, a resize option) is its own row, present or absent, and never
+  resize option, the warnings) is its own row, present or absent, and never
   above the rows being used: the warnings come after the options, as keys
-  clicked make them come and go. (A list row may grow: a gesture's summary
+  clicked make them come and go. They share one row (the kit's
+  `Warnings.swift`), each with the button that settles it, and only their
+  sign is coloured. (Was: a row each, in orange throughout; several looked
+  unrelated.) (A list row may grow: a gesture's summary
   is shown in full.)
 - The gesture editor's rows follow one order: the preview (its diagram); what
   (action); how (keys, press); bring to front; resize options; warnings;

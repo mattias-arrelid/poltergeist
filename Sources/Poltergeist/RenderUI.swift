@@ -70,6 +70,22 @@ func renderUI(to directory: String?) {
       settings: settings, state: SettingsViewState(), status: chosen, showInspector: {}),
     size: size, to: "\(directory)/settings-chosen-apps.png")
 
+  // A gesture with two warnings: the keys of another, and a virtual press
+  // that cannot arrive. Its own settings, not the account's.
+  AppSettings.withScratch { settings in
+    settings.rows = GestureRow.rows(
+      for: [
+        WindowGesture(operation: .move, modifiers: [.control, .option], press: .virtual),
+        WindowGesture(operation: .resize, modifiers: [.control, .option]),
+      ], keeping: [])
+    let state = SettingsViewState()
+    state.selection = settings.rows.first?.id
+    render(
+      GestureSettingsView(settings: settings, state: state, status: chosen),
+      size: CGSize(width: size.width, height: 1500),
+      to: "\(directory)/settings-gesture-warnings.png")
+  }
+
   // On screen at the first gesture refused on such an app.
   render(
     padded(NoticeView(PermissionText.refusedNotice("TextEdit")), by: 24),
